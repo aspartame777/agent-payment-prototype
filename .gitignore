@@ -1,0 +1,9 @@
+node_modules/
+artifacts/
+cache/
+.env
+coverage/
+deployments.json
+data/
+.DS_Store
+.local-*.log

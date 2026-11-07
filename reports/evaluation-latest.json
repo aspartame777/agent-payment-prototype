@@ -1,0 +1,60 @@
+{
+  "generatedAt": "2026-11-07T08:58:37.675Z",
+  "environment": {
+    "chainId": 31337,
+    "samples": 10,
+    "node": "v24.22.1"
+  },
+  "policyOutcomes": {
+    "allowed": 10,
+    "overLimit": 1,
+    "nonWhitelisted": 1,
+    "revoked": 1,
+    "expired": 1
+  },
+  "policyCheckLatency": {
+    "medianMs": 0.007,
+    "p95Ms": 0.105
+  },
+  "revokedAuthorizationLatency": {
+    "medianMs": 0.004,
+    "p95Ms": 0.004
+  },
+  "vaspExchangeLatency": {
+    "medianMs": 0.549,
+    "p95Ms": 1.999
+  },
+  "travelRuleMessageSizeBytes": {
+    "medianMs": 1124,
+    "p95Ms": 1124
+  },
+  "baselineTokenTransfer": {
+    "latency": {
+      "medianMs": 0.754,
+      "p95Ms": 1.688
+    },
+    "gasUsed": {
+      "medianMs": 35344,
+      "p95Ms": 52444
+    }
+  },
+  "delegatedPaymentWithTravelRule": {
+    "latency": {
+      "medianMs": 1.806,
+      "p95Ms": 3.562
+    },
+    "gasUsed": {
+      "medianMs": 227110,
+      "p95Ms": 227110
+    }
+  },
+  "overhead": {
+    "medianLatencyMs": 1.053,
+    "medianGas": 191766
+  },
+  "notes": [
+    "Synthetic local Hardhat measurements; not representative of public-chain or production VASP performance.",
+    "Latency is wall-clock time in one local run; rerun multiple times and report variation for formal conclusions.",
+    "Message size counts serialized synthetic payload, encrypted envelope, and signed acknowledgement; transport framing is excluded."
+  ]
+}

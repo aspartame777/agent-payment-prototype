@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f7">
+    <title>AgentPay 本地链操作台</title>
+    <link rel="stylesheet" href="/app.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="AgentPay 首页">
+        <span class="brand-mark">A</span>
+        <span><strong>AgentPay</strong><small>本地链操作台</small></span>
+      </a>
+      <div class="network-status"><span class="live-dot"></span><span>本地 EVM</span><span id="network-id" class="network-id">Chain 31337</span></div>
+      <div class="top-actions"><span id="last-updated">正在同步链数据</span><button id="refresh-button" class="icon-button" type="button" title="立即刷新">↻</button></div>
+    </header>
+
+    <main class="page-shell">
+      <section class="page-heading">
+        <div><p class="eyebrow">DELEGATED PAYMENTS / LOCAL NETWORK</p><h1>支付与链上活动</h1><p class="subheading">提交合成测试支付，查看策略判定、VASP 消息和链上状态。</p></div>
+        <div id="connection-badge" class="connection-badge"><span class="live-dot"></span>正在连接</div>
+      </section>
+
+      <section class="metric-grid" aria-label="链状态概览">
+        <article class="metric"><span>当前区块</span><strong id="metric-block">—</strong><small id="metric-chain">本地 EVM 网络</small></article>
+        <article class="metric"><span>已登记支付</span><strong id="metric-payments">—</strong><small>PaymentRegistry 事件</small></article>
+        <article class="metric"><span>交易账户总余额</span><strong id="metric-total-balance">—</strong><small>按账户合计 pUSD</small></article>
+      </section>
+
+      <section class="panel accounts-panel">
+        <div class="panel-heading"><div><p class="eyebrow">TEST ACCOUNTS</p><h2>测试账户与余额</h2></div><span id="account-count" class="subtle-label">等待账户</span></div>
+        <div class="table-wrap"><table><thead><tr><th>账户</th><th>角色</th><th>地址</th><th>pUSD 余额</th></tr></thead><tbody id="accounts-body"><tr><td colspan="4" class="empty-cell">正在读取账户余额…</td></tr></tbody></table></div>
+      </section>
+
+      <section class="workspace-grid">
+        <div class="primary-column">
+          <section class="panel payment-panel">
+            <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2>发起代理支付</h2></div><span id="authorization-badge" class="status-pill">检查授权</span></div>
+            <form id="payment-form">
+              <div class="form-grid">
+                <label class="field"><span>付款委托人</span><select id="principal-select" required><option value="">正在读取账户…</option></select><small id="principal-address" class="field-hint">—</small></label>
+                <label class="field"><span>代理账户</span><input id="agent-address" readonly value="读取中"></label>
+                <label class="field field-wide"><span>收款人账户 <small>仅显示白名单账户</small></span><select id="recipient-select" required><option value="">正在读取账户…</option></select><small id="recipient-address" class="field-hint">—</small></label>
+                <label class="field"><span>支付金额</span><span class="amount-input"><input id="amount-input" type="number" min="0.000001" max="25" step="0.000001" value="2" required><b>pUSD</b></span></label>
+                <div class="field"><span>单笔上限</span><div class="readonly-value">25 pUSD</div></div>
+              </div>
+              <div class="policy-note"><span class="note-indicator"></span><span>支付将依序通过授权与策略检查、Travel Rule 消息交换，再提交至本地链。</span></div>
+              <div class="form-footer"><p id="form-message" role="status">测试资产仅存在于本地链。</p><button id="submit-button" class="primary-button" type="submit"><span>提交测试支付</span><b>→</b></button></div>
+            </form>
+            <div id="payment-result" class="payment-result" hidden></div>
+          </section>
+
+          <section class="panel flow-panel">
+            <div class="panel-heading"><div><p class="eyebrow">PAYMENT TRACE</p><h2>最近支付流程</h2></div><span id="payment-count-label" class="subtle-label">链上事件</span></div>
+            <div class="table-wrap"><table><thead><tr><th>支付 ID</th><th>金额</th><th>区块</th><th>交易状态</th><th>交易哈希</th></tr></thead><tbody id="payments-body"><tr><td colspan="5" class="empty-cell">正在读取支付记录…</td></tr></tbody></table></div>
+          </section>
+
+          <section class="panel chain-panel">
+            <div class="panel-heading"><div><p class="eyebrow">BLOCK EXPLORER</p><h2>最近区块</h2></div><span id="block-range" class="subtle-label">等待节点</span></div>
+            <div class="table-wrap"><table><thead><tr><th>高度</th><th>区块哈希</th><th>交易数</th><th>Gas 使用</th><th>时间</th></tr></thead><tbody id="blocks-body"><tr><td colspan="5" class="empty-cell">正在读取区块…</td></tr></tbody></table></div>
+          </section>
+        </div>
+
+        <aside class="side-column">
+          <section class="panel detail-panel">
+            <div class="panel-heading"><div><p class="eyebrow">ON-CHAIN INSPECTOR</p><h2 id="inspector-title">链上检查器</h2></div><button id="clear-inspector" class="text-button" type="button">清除</button></div>
+            <p id="inspector-hint" class="inspector-hint">选择区块或交易，查看原始链上字段。</p>
+            <div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>⌕</span><p>点击区块高度或交易哈希<br>加载详细信息</p></div></div>
+          </section>
+          <section class="panel contracts-panel">
+            <div class="panel-heading"><div><p class="eyebrow">DEPLOYED CONTRACTS</p><h2>合约与账户</h2></div></div>
+            <div class="address-list">
+              <div class="address-item"><span class="address-role">TestToken · pUSD</span><button class="address-value" data-copy="token">读取中</button></div>
+              <div class="address-item"><span class="address-role">PaymentRegistry</span><button class="address-value" data-copy="registry">读取中</button></div>
+              <div class="address-item"><span class="address-role">授权代理</span><button class="address-value" data-copy="agent">读取中</button></div>
+            </div>
+            <p id="copy-feedback" class="copy-feedback" aria-live="polite"></p>
+          </section>
+          <section class="panel legend-panel">
+            <div class="panel-heading"><div><p class="eyebrow">PAYMENT PIPELINE</p><h2>支付状态</h2></div></div>
+            <ol class="pipeline-list"><li><i>1</i><span><b>策略检查</b><small>限额、白名单、授权</small></span></li><li><i>2</i><span><b>Travel Rule</b><small>加密、签名、VASP 确认</small></span></li><li><i>3</i><span><b>链上提交</b><small>代币转账、哈希登记</small></span></li><li><i>4</i><span><b>确认与审计</b><small>交易回执、状态记录</small></span></li></ol>
+          </section>
+        </aside>
+      </section>
+      <footer class="page-footer"><span>MSBD5017 · Agent Payment Prototype</span><span>合成数据 / 本地测试链 / 非生产环境</span></footer>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
