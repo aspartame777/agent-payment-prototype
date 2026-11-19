@@ -1,101 +1,89 @@
-const {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  diffieHellman,
-  generateKeyPairSync,
-  hkdfSync,
-  randomBytes,
-  randomUUID,
-  sign,
-  verify
-} = require("node:crypto");
+const crypto = require("node:crypto");
 
 function canonicalize(payload) {
-  const ordered = Object.fromEntries(Object.keys(payload).sort().map((key) => [key, payload[key]]));
-  return Buffer.from(JSON.stringify(ordered));
+  return Buffer.from(JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(k => [k, payload[k]]))));
 }
 
-function createVaspPair({ seenMessageIds: persistedIds = [], onSeenMessageIdsChange = () => {} } = {}) {
-  const senderSigning = generateKeyPairSync("ed25519");
-  const receiverSigning = generateKeyPairSync("ed25519");
-  const senderEncryption = generateKeyPairSync("x25519");
-  const receiverEncryption = generateKeyPairSync("x25519");
-  const seenMessageIds = new Set(persistedIds);
-  function deriveKey(privateKey, publicKey) {
-    const shared = diffieHellman({ privateKey, publicKey });
-    return Buffer.from(hkdfSync("sha256", shared, Buffer.alloc(0), Buffer.from("prototype-travel-rule-v1"), 32));
-  }
+function digest(bytes) {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
 
+// Prototype-only keys persist in the mode-0600 state file so a receiver can replay
+// the original signed acknowledgement after either simulated VASP restarts.
+function createKeys() {
+  const keys = {};
+  for (const [role, type] of Object.entries({ sender: "ed25519", receiver: "ed25519", encrypt: "x25519", decrypt: "x25519" })) {
+    keys[role] = crypto.generateKeyPairSync(type).privateKey.export({ type: "pkcs8", format: "pem" });
+  }
+  return keys;
+}
+
+function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [], onSeenMessageIdsChange = () => {}, onReceipt = () => {} } = {}) {
+  const sender = crypto.createPrivateKey(keys.sender);
+  const receiver = crypto.createPrivateKey(keys.receiver);
+  const seen = new Set(seenMessageIds);
+  function derive(privatePem, peerPem) {
+    const shared = crypto.diffieHellman({ privateKey: crypto.createPrivateKey(privatePem), publicKey: crypto.createPublicKey(peerPem) });
+    return Buffer.from(crypto.hkdfSync("sha256", shared, Buffer.alloc(0), Buffer.from("prototype-travel-rule-v2"), 32));
+  }
+  const encryptionKey = derive(keys.encrypt, keys.decrypt);
+  const decryptionKey = derive(keys.decrypt, keys.encrypt);
+  function prepare(fields) {
+    const payload = { ...fields, version: 2, messageId: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    const bytes = canonicalize(payload);
+    const nonce = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", encryptionKey, nonce);
+    const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()]);
+    return { payload, messageId: payload.messageId, hash: digest(bytes),
+      signature: crypto.sign(null, bytes, sender).toString("base64"),
+      encryptedPayload: { algorithm: "X25519-HKDF-SHA256-AES-256-GCM", ciphertext: ciphertext.toString("base64"),
+        nonce: nonce.toString("base64"), authTag: cipher.getAuthTag().toString("base64") } };
+  }
   function verifyEnvelope(envelope) {
-    const decipher = createDecipheriv("aes-256-gcm", deriveKey(receiverEncryption.privateKey, senderEncryption.publicKey), Buffer.from(envelope.nonce, "base64"));
+    const decipher = crypto.createDecipheriv("aes-256-gcm", decryptionKey, Buffer.from(envelope.nonce, "base64"));
     decipher.setAuthTag(Buffer.from(envelope.authTag, "base64"));
-    const bytes = Buffer.concat([
-      decipher.update(Buffer.from(envelope.ciphertext, "base64")),
-      decipher.final()
-    ]);
-    const signature = Buffer.from(envelope.signature, "base64");
-    if (!verify(null, bytes, senderSigning.publicKey, signature)) throw new Error("VASP A signature verification failed");
-    let payload;
-    try { payload = JSON.parse(bytes.toString("utf8")); }
-    catch { throw new Error("VASP B payload is invalid JSON"); }
-    if (!canonicalize(payload).equals(bytes)) throw new Error("VASP B payload is not canonical");
-    if (seenMessageIds.has(payload.messageId)) throw new Error("Replay detected");
-    seenMessageIds.add(payload.messageId);
-    onSeenMessageIdsChange([...seenMessageIds]);
+    const bytes = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, "base64")), decipher.final()]);
+    if (!crypto.verify(null, bytes, sender, Buffer.from(envelope.signature, "base64"))) throw Error("VASP A signature verification failed");
+    const payload = JSON.parse(bytes.toString());
+    if (!canonicalize(payload).equals(bytes)) throw Error("Noncanonical message");
     return { payload, bytes };
   }
-
-  function verifyAcknowledgement(acknowledgement) {
-    const bytes = canonicalize(acknowledgement.payload);
-    return verify(null, bytes, receiverSigning.publicKey, Buffer.from(acknowledgement.signature, "base64"));
-  }
-
-  return {
-    async exchange({ paymentId, principalRef, recipientRef, amount, asset }) {
-      const messageId = randomUUID();
-      const payload = { version: 1, messageId, paymentId, principalRef, recipientRef, amount, asset, createdAt: new Date().toISOString() };
-      const bytes = canonicalize(payload);
-      const signature = sign(null, bytes, senderSigning.privateKey);
-      const encryptionKey = deriveKey(senderEncryption.privateKey, receiverEncryption.publicKey);
-      const nonce = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", encryptionKey, nonce);
-      const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()]);
-      const authTag = cipher.getAuthTag();
-
-      const envelope = {
-        ciphertext: ciphertext.toString("base64"),
-        nonce: nonce.toString("base64"),
-        authTag: authTag.toString("base64"),
-        signature: signature.toString("base64")
-      };
-      const { payload: receivedPayload, bytes: receivedBytes } = verifyEnvelope(envelope);
-      if (!receivedBytes.equals(bytes) || receivedPayload.messageId !== messageId) throw new Error("VASP B payload mismatch");
-      const acknowledgementPayload = { accepted: true, by: "VASP_B", messageId, receivedAt: new Date().toISOString() };
-      const acknowledgementSignature = sign(null, canonicalize(acknowledgementPayload), receiverSigning.privateKey);
-      const acknowledgement = { payload: acknowledgementPayload, signature: acknowledgementSignature.toString("base64") };
-      if (!verifyAcknowledgement(acknowledgement)) throw new Error("VASP B acknowledgement signature verification failed");
-      return {
-        messageId,
-        payload,
-        signature: signature.toString("base64"),
-        encryptedPayload: {
-          algorithm: "X25519-HKDF-SHA256-AES-256-GCM",
-          ciphertext: ciphertext.toString("base64"),
-          nonce: nonce.toString("base64"),
-          authTag: authTag.toString("base64")
-        },
-        hash: createHash("sha256").update(bytes).digest("hex"),
-        acknowledgement
-      };
-    },
-    verifyEnvelope,
-    verifyAcknowledgement,
-    acceptDuplicate(messageId) {
-      if (seenMessageIds.has(messageId)) throw new Error("Replay detected");
-      seenMessageIds.add(messageId);
+  function receive(envelope) {
+    const { payload, bytes } = verifyEnvelope(envelope);
+    const hash = digest(bytes);
+    const saved = receipts[payload.messageId];
+    if (saved) {
+      if (saved.payload.hash !== hash) throw Error("Conflicting message ID");
+      return saved;
     }
-  };
+    if (seen.has(payload.messageId)) throw Error("Replay detected");
+    const ack = { accepted: true, by: "VASP_B", messageId: payload.messageId, hash, receivedAt: new Date().toISOString() };
+    const receipt = { payload: ack, signature: crypto.sign(null, canonicalize(ack), receiver).toString("base64") };
+    receipts[payload.messageId] = receipt;
+    onReceipt(payload.messageId, receipt);
+    seen.add(payload.messageId);
+    onSeenMessageIdsChange([...seen]);
+    return receipt;
+  }
+  function verifyAcknowledgement(ack) {
+    return ack?.payload?.accepted === true && crypto.verify(null, canonicalize(ack.payload), receiver, Buffer.from(ack.signature, "base64"));
+  }
+  function verifyBinding(message, expected) {
+    const { payload, signature, acknowledgement: ack } = message;
+    const bytes = canonicalize(payload);
+    if (!ack || !verifyAcknowledgement(ack) || ack.payload.messageId !== payload.messageId ||
+        message.messageId !== payload.messageId || ack.payload.hash !== message.hash || digest(bytes) !== message.hash ||
+        !crypto.verify(null, bytes, sender, Buffer.from(signature, "base64")) ||
+        Object.keys(expected).some(k => payload[k] !== expected[k])) throw Error("Travel Rule binding mismatch");
+  }
+  async function exchange(fields) {
+    const message = prepare(fields);
+    message.acknowledgement = receive({ ...message.encryptedPayload, signature: message.signature });
+    verifyBinding(message, fields);
+    return message;
+  }
+  return { prepare, receive, verifyEnvelope, verifyAcknowledgement, verifyBinding, exchange,
+    acceptDuplicate(id) { if (seen.has(id) || receipts[id]) throw Error("Replay detected"); seen.add(id); } };
 }
 
-module.exports = { createVaspPair, canonicalize };
+module.exports = { createVaspPair, createKeys, canonicalize };

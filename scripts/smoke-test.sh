@@ -49,7 +49,7 @@ payment_body="$(extract_body "$payment_response")"
 payment_id="$(show_json_field paymentId "$payment_body")"
 printf '%s' "$payment_body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);console.log(`  status: ${p.status}\n  transaction: ${p.transactionHash}\n  Travel Rule hash: ${p.travelRuleHash}`);if(p.status!=="CONFIRMED")process.exit(1)})'
 audit="$(curl -fsS "$BASE_URL/audit/$payment_id")"
-printf '%s' "$audit" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s);const t=a.events.map(e=>e.type);console.log(`  audit: ${t.join(" -> ")}`);if(t.join(",")!=="POLICY_PASSED,TRAVEL_RULE_VERIFIED,CONFIRMED")process.exit(1)})'
+printf '%s' "$audit" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s);const t=a.events.map(e=>e.type);console.log(`  audit: ${t.join(" -> ")}`);if(t.join(",")!=="POLICY_PASSED,TRAVEL_RULE_VERIFIED,SETTLEMENT_COMMITTED,CONFIRMED")process.exit(1)})'
 
 echo "Scenario 1b | Retried payment returns the same result without a second transfer"
 retry_response="$(request POST /payments '{"amount":2}' "$idempotency_key")"

@@ -8,7 +8,7 @@ class PolicyError extends Error {
 }
 
 function createPolicyEngine({ dailyLimit, perTransactionLimit, recipients, principalPolicies = {}, initialSpentByDay = {}, onSpentChange = () => {} }) {
-  const spentByDay = new Map(Object.entries(initialSpentByDay));
+  const spentByDay = initialSpentByDay;
   const defaultRecipients = recipients.map((address) => address.toLowerCase());
 
   function principalPolicy(principal) {
@@ -21,7 +21,13 @@ function createPolicyEngine({ dailyLimit, perTransactionLimit, recipients, princ
     };
   }
 
+  function release(key, amount) {
+    spentByDay[key] = Math.max(0, Math.round(((spentByDay[key] || 0) - amount) * 1e6) / 1e6);
+    onSpentChange(spentByDay);
+  }
+
   return {
+    release,
     check({ authorization, principal, recipient, amount }) {
       const now = Date.now();
       if (!authorization || authorization.revoked) throw new PolicyError("AUTH_REVOKED", "Authorization is missing or revoked");
@@ -33,21 +39,21 @@ function createPolicyEngine({ dailyLimit, perTransactionLimit, recipients, princ
       if (!config.recipients.has(recipient.toLowerCase())) throw new PolicyError("RECIPIENT_NOT_ALLOWED", "Recipient is not whitelisted for this principal");
       const day = new Date().toISOString().slice(0, 10);
       const spendKey = `${principal.toLowerCase()}:${day}`;
-      const spent = spentByDay.get(spendKey) || 0;
-      if (spent + amount > config.dailyLimit) throw new PolicyError("DAILY_LIMIT_EXCEEDED", "Daily limit exceeded");
+      const spent = spentByDay[spendKey] || 0;
+      if (Math.round(spent * 1e6) + Math.round(amount * 1e6) > Math.round(config.dailyLimit * 1e6)) throw new PolicyError("DAILY_LIMIT_EXCEEDED", "Daily limit exceeded");
       let reserved = false;
       return {
+        spendKey,
         reserve() {
           if (reserved) return;
-          spentByDay.set(spendKey, (spentByDay.get(spendKey) || 0) + amount);
+          spentByDay[spendKey] = Math.round(((spentByDay[spendKey] || 0) + amount) * 1e6) / 1e6;
           reserved = true;
-          onSpentChange(Object.fromEntries(spentByDay));
+          onSpentChange(spentByDay);
         },
         release() {
           if (!reserved) return;
-          spentByDay.set(spendKey, Math.max(0, (spentByDay.get(spendKey) || 0) - amount));
+          release(spendKey, amount);
           reserved = false;
-          onSpentChange(Object.fromEntries(spentByDay));
         }
       };
     },

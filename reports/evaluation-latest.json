@@ -1,60 +1,287 @@
 {
-  "generatedAt": "2026-11-07T08:58:37.675Z",
-  "environment": {
-    "chainId": 31337,
-    "samples": 10,
-    "node": "v24.22.1"
-  },
-  "policyOutcomes": {
-    "allowed": 10,
-    "overLimit": 1,
-    "nonWhitelisted": 1,
-    "revoked": 1,
-    "expired": 1
-  },
-  "policyCheckLatency": {
-    "medianMs": 0.007,
-    "p95Ms": 0.105
-  },
-  "revokedAuthorizationLatency": {
-    "medianMs": 0.004,
-    "p95Ms": 0.004
-  },
-  "vaspExchangeLatency": {
-    "medianMs": 0.549,
-    "p95Ms": 1.999
-  },
-  "travelRuleMessageSizeBytes": {
-    "medianMs": 1124,
-    "p95Ms": 1124
-  },
-  "baselineTokenTransfer": {
-    "latency": {
-      "medianMs": 0.754,
-      "p95Ms": 1.688
+  "generatedAt": "2026-11-19T13:12:24.511Z",
+  "chainId": 31337,
+  "samples": 10,
+  "timings": {
+    "direct": {
+      "latencyMs": {
+        "median": 0.493,
+        "p95": 0.7293750000000045
+      },
+      "gas": {
+        "median": 38274,
+        "p95": 55374
+      },
+      "vaspBytes": 0
     },
-    "gasUsed": {
-      "medianMs": 35344,
-      "p95Ms": 52444
+    "full": {
+      "latencyMs": {
+        "median": 5.069,
+        "p95": 9.43320799999998
+      },
+      "gas": {
+        "median": 227110,
+        "p95": 227110
+      },
+      "vaspBytes": {
+        "median": 1412,
+        "p95": 1412
+      }
     }
   },
-  "delegatedPaymentWithTravelRule": {
-    "latency": {
-      "medianMs": 1.806,
-      "p95Ms": 3.562
+  "components": {
+    "policyCheckMs": {
+      "median": 0.002,
+      "p95": 0.00879200000002811
     },
-    "gasUsed": {
-      "medianMs": 227110,
-      "p95Ms": 227110
+    "revokedRejectionMs": {
+      "median": 0.003,
+      "p95": 0.12183299999998098
+    },
+    "vaspExchangeMs": {
+      "median": 0.158,
+      "p95": 0.23091599999997925
     }
   },
-  "overhead": {
-    "medianLatencyMs": 1.053,
-    "medianGas": 191766
+  "metrics": {
+    "incorrectBindings": 0,
+    "duplicatePayments": 0,
+    "unauthorizedPayments": 0,
+    "unresolvedRequests": 0,
+    "successfulRecoveries": 3,
+    "recoveryAttempts": 3
   },
-  "notes": [
-    "Synthetic local Hardhat measurements; not representative of public-chain or production VASP performance.",
-    "Latency is wall-clock time in one local run; rerun multiple times and report variation for formal conclusions.",
-    "Message size counts serialized synthetic payload, encrypted envelope, and signed acknowledgement; transport framing is excluded."
-  ]
+  "cases": [
+    {
+      "scenario": "success",
+      "firstStatus": "CONFIRMED",
+      "finalStatus": "CONFIRMED",
+      "shouldPay": true,
+      "payments": 1,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "1000000",
+      "dailySpendDelta": 1,
+      "paymentId": "0xeafb055137fa04a719a5f7cef290ae6724c0aac8b8925029a20f39204cf0c0e6",
+      "messageId": "71157af7-83ff-4dc4-8598-689bed504d6b",
+      "mandateVersion": "eb6496cf-1271-40ab-a6af-b3640f103f26",
+      "txHash": "0x1343fa6b49e1717e97fe878592395cd83a887c4e4ddfc485f674148b41cf1548",
+      "reason": null,
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "CONFIRMED"
+      ]
+    },
+    {
+      "scenario": "lost-ack-restart",
+      "firstStatus": "RESERVED",
+      "finalStatus": "CONFIRMED",
+      "shouldPay": true,
+      "payments": 1,
+      "incorrectBindings": 0,
+      "recovery": true,
+      "ackRestored": true,
+      "balanceDeltaUnits": "1000000",
+      "dailySpendDelta": 1,
+      "paymentId": "0x3dd096b7254a5760b0a62f9bd9388984b7a0896a050954890e0c68a95627388f",
+      "messageId": "95a5929d-05d3-4c9f-9ae1-d1295e20bf69",
+      "mandateVersion": "226df8ce-1069-4124-943f-3f5d267279af",
+      "txHash": "0x6bc1e0668ec684ea93136b7d5711c77433a6386760a67b4d421b724fd5570e02",
+      "reason": null,
+      "history": [
+        "POLICY_PASSED",
+        "ACK_MISSING",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "CONFIRMED"
+      ]
+    },
+    {
+      "scenario": "duplicate-request",
+      "firstStatus": "CONFIRMED",
+      "finalStatus": "CONFIRMED",
+      "shouldPay": true,
+      "payments": 1,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "1000000",
+      "dailySpendDelta": 1,
+      "paymentId": "0x694fa8f6475c445942290f73d59af8c944c42d2a08e59adc5d99eb403b8fe760",
+      "messageId": "a9471a77-3762-43bb-ad99-5f486cd3b24c",
+      "mandateVersion": "0983122e-1944-4a5e-a5cc-1f8d0478dd2f",
+      "txHash": "0xb4b2cb6c88c438bfd15f85a32f2305e4c9e5d2562e91a9498ca0afe1c474edce",
+      "reason": null,
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "CONFIRMED"
+      ]
+    },
+    {
+      "scenario": "revoked-after-ack",
+      "firstStatus": "REJECTED",
+      "finalStatus": "REJECTED",
+      "shouldPay": false,
+      "payments": 0,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "0",
+      "dailySpendDelta": 0,
+      "paymentId": "0x9e13f744e4969700867199d19763cd8d7133c447d4daaa3255e9bb8aed40db83",
+      "messageId": "b1ff8e22-2d46-4287-83fb-328d570c79b3",
+      "mandateVersion": "b40e6c5a-d256-4170-b1f3-b947c2e8602a",
+      "txHash": null,
+      "reason": "AUTH_REVOKED",
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "REJECTED"
+      ]
+    },
+    {
+      "scenario": "amount-changed",
+      "firstStatus": "REJECTED",
+      "finalStatus": "REJECTED",
+      "shouldPay": false,
+      "payments": 0,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "0",
+      "dailySpendDelta": 0,
+      "paymentId": "0x42d0fbc3ef1408cc6788856799696808065225e4c75b0cd745932bf4d663f86d",
+      "messageId": "326dc688-c375-4e1b-acb5-e88b0989dfcf",
+      "mandateVersion": "de0be327-7aa7-4159-a8c7-7ed7ba95171e",
+      "txHash": null,
+      "reason": "PAYMENT_FAILED",
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "REJECTED"
+      ]
+    },
+    {
+      "scenario": "recipient-changed",
+      "firstStatus": "REJECTED",
+      "finalStatus": "REJECTED",
+      "shouldPay": false,
+      "payments": 0,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "0",
+      "dailySpendDelta": 0,
+      "paymentId": "0x472e111fac9d8f57c65e17c60b5945bc981865c0d3d2481b3946d8c6376e4af5",
+      "messageId": "9d299681-85bb-4d0a-8778-d67c02d458c0",
+      "mandateVersion": "a4d12e8b-259c-4a91-8a1a-19f895a8ad0a",
+      "txHash": null,
+      "reason": "PAYMENT_FAILED",
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "REJECTED"
+      ]
+    },
+    {
+      "scenario": "insufficient-balance",
+      "firstStatus": "REJECTED",
+      "finalStatus": "REJECTED",
+      "shouldPay": false,
+      "payments": 0,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "0",
+      "dailySpendDelta": 0,
+      "paymentId": "0x9a13d40937ac070bb73c57260f8bc6d04ab00bd3039444c6b5271900a056a8d8",
+      "messageId": "dea924c3-7407-45b7-8eea-51b9268a2657",
+      "mandateVersion": "bb259dac-68d0-46f1-972d-ae74db023a79",
+      "txHash": null,
+      "reason": "PAYMENT_FAILED",
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "REJECTED"
+      ]
+    },
+    {
+      "scenario": "mined-revert",
+      "firstStatus": "UNKNOWN",
+      "finalStatus": "REJECTED",
+      "shouldPay": false,
+      "payments": 0,
+      "incorrectBindings": 0,
+      "recovery": false,
+      "ackRestored": null,
+      "balanceDeltaUnits": "0",
+      "dailySpendDelta": 0,
+      "paymentId": "0x4d29ce172260a0998bd67a2bdb8297b43834ce36670fa2ff8efd11236a4ae612",
+      "messageId": "31c7676c-43bd-4be6-b492-715b51c512b4",
+      "mandateVersion": "30df554d-b335-491a-aa95-f5543c7aef6c",
+      "txHash": null,
+      "reason": "PAYMENT_FAILED",
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "SETTLEMENT_UNCERTAIN",
+        "REJECTED"
+      ]
+    },
+    {
+      "scenario": "before-broadcast-restart",
+      "firstStatus": "UNKNOWN",
+      "finalStatus": "CONFIRMED",
+      "shouldPay": true,
+      "payments": 1,
+      "incorrectBindings": 0,
+      "recovery": true,
+      "ackRestored": null,
+      "balanceDeltaUnits": "1000000",
+      "dailySpendDelta": 1,
+      "paymentId": "0x290e490d01639f150a6107e0049598668b7fa90b5c3e91dbb05b88b0d7e448c6",
+      "messageId": "af374de8-45f1-470c-8b52-1b0c154373e5",
+      "mandateVersion": "9886ec8a-d624-4323-a475-aec0d8e87a6f",
+      "txHash": "0x1b67dd81415c1248fc9973d449bd02c6bf94c5101c74e3583bc4eee53320ef41",
+      "reason": null,
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "SETTLEMENT_UNCERTAIN",
+        "CONFIRMED"
+      ]
+    },
+    {
+      "scenario": "lost-broadcast-response",
+      "firstStatus": "UNKNOWN",
+      "finalStatus": "CONFIRMED",
+      "shouldPay": true,
+      "payments": 1,
+      "incorrectBindings": 0,
+      "recovery": true,
+      "ackRestored": null,
+      "balanceDeltaUnits": "1000000",
+      "dailySpendDelta": 1,
+      "paymentId": "0x4520a7ee294917b7318d5b81bd570b3e7837b9228114b5168b410e3fdb0745c3",
+      "messageId": "d1a08585-a492-4814-9276-9f6be10753eb",
+      "mandateVersion": "9a81d9e1-1cea-4d45-9084-804c4d0cf911",
+      "txHash": "0x701b44bf893d9ab02d7e8108a473e1f78567c5619c58e3ea522e0b4458570320",
+      "reason": null,
+      "history": [
+        "POLICY_PASSED",
+        "TRAVEL_RULE_VERIFIED",
+        "SETTLEMENT_COMMITTED",
+        "SETTLEMENT_UNCERTAIN",
+        "CONFIRMED"
+      ]
+    }
+  ],
+  "notes": "相同委托人、收款人、授权规则和请求金额，每组各 10 笔，交替执行。两组预先批准代币额度。直接组由代理 transferFrom，完整组经过 API 处理、文件持久化、VASP 交换和合约登记。时延包含本机处理与 Hardhat 自动出块，未计 HTTP 网络传输。Gas 差值包括登记成本。传输字节仅计序列化密文信封及签名 ACK。"
 }

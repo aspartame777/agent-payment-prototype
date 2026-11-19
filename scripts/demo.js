@@ -41,8 +41,11 @@ async function main() {
   console.log("PASS | authorization is active and policy checks passed");
   const exchange = await vasp.exchange({
     paymentId,
-    principalRef: "synthetic-principal-001",
-    recipientRef: "synthetic-recipient-001",
+    principalRef: principal.address,
+    recipientRef: recipient.address,
+    mandateVersion: authorization.id,
+    expiresAt: authorization.expiresAt,
+    amountUnits: ethers.parseUnits(String(amount), 6).toString(),
     amount,
     asset: "pUSD"
   });
@@ -73,18 +76,12 @@ async function main() {
   console.log(`PASS | on-chain Travel Rule hash matches message | ${travelRuleHash}`);
   console.log(`PASS | transaction confirmed | ${receipt.hash}`);
 
-  console.log("\nScenario: duplicate message is blocked");
-  vasp.acceptDuplicate(exchange.messageId);
-  throw new Error("Expected duplicate message to be rejected");
+  const repeated = vasp.receive({ ...exchange.encryptedPayload, signature: exchange.signature });
+  require("node:assert/strict").deepEqual(repeated, exchange.acknowledgement);
+  console.log("PASS | repeated delivery returned the original signed ACK");
 }
 
 main().catch((error) => {
-  if (error.message === "Replay detected") {
-    console.log("PASS | duplicate Travel Rule message blocked | message ID already processed");
-    console.log("\nAll standalone demo scenarios passed.");
-    process.exitCode = 0;
-    return;
-  }
   console.error(error);
   process.exitCode = 1;
 });
