@@ -1,24 +1,27 @@
-# AgentPay Prototype Evaluation
+# 代理支付一致性实验
 
-Generated: 2026-11-07T08:58:37.675Z
-Environment: local Hardhat chain 31337; 10 samples per timing scenario; Node v24.22.1.
+相同委托人、收款人、授权规则和请求金额，每组各 10 笔，交替执行。两组预先批准代币额度。直接组由代理 transferFrom，完整组经过 API 处理、文件持久化、VASP 交换和合约登记。时延包含本机处理与 Hardhat 自动出块，未计 HTTP 网络传输。Gas 差值包括登记成本。传输字节仅计序列化密文信封及签名 ACK。
 
-## Results
+| 路径 | 中位延迟 (ms) | P95 (ms) | 中位 Gas | VASP 字节/笔（中位） |
+|---|---:|---:|---:|---:|
+| direct | 0.493 | 0.729 | 38274 | 0 |
+| full | 5.069 | 9.433 | 227110 | 1412 |
 
-| Measure | Median | P95 / Outcome |
-|---|---:|---:|
-| Policy check | 0.007 ms | 0.105 ms p95 |
-| Revoked authorization rejection | 0.004 ms | 0.004 ms p95 |
-| VASP encrypt, exchange, decrypt, verify and acknowledge | 0.549 ms | 1.999 ms p95 |
-| Serialized Travel Rule data | 1124 bytes | 1124 bytes p95 |
-| Baseline ERC-20 transfer | 0.754 ms | 35344 gas median |
-| Delegated payment plus Travel Rule | 1.806 ms | 227110 gas median |
-| Added median latency / gas | 1.053 ms | 191766 gas |
-| Policy scenarios | 10 allowed | 1 over-limit, 1 non-whitelisted, 1 revoked, 1 expired rejected |
+单模块中位耗时（ms）：策略检查 0.002，已撤销拒绝 0.003，VASP 交换 0.158。
 
-## Method and Limits
+| 场景 | 首次结果 | 最终结果 | 链上付款次数 | 额度净占用 (pUSD) |
+|---|---|---|---:|---:|
+| success | CONFIRMED | CONFIRMED | 1 | 1 |
+| lost-ack-restart | RESERVED | CONFIRMED | 1 | 1 |
+| duplicate-request | CONFIRMED | CONFIRMED | 1 | 1 |
+| revoked-after-ack | REJECTED | REJECTED | 0 | 0 |
+| amount-changed | REJECTED | REJECTED | 0 | 0 |
+| recipient-changed | REJECTED | REJECTED | 0 | 0 |
+| insufficient-balance | REJECTED | REJECTED | 0 | 0 |
+| mined-revert | UNKNOWN | REJECTED | 0 | 0 |
+| before-broadcast-restart | UNKNOWN | CONFIRMED | 1 | 1 |
+| lost-broadcast-response | UNKNOWN | CONFIRMED | 1 | 1 |
 
-- Synthetic local Hardhat measurements; not representative of public-chain or production VASP performance.
-- Latency is wall-clock time in one local run; rerun multiple times and report variation for formal conclusions.
-- Message size counts serialized synthetic payload, encrypted envelope, and signed acknowledgement; transport framing is excluded.
-- This report measures the current prototype and does not establish legal compliance or production security.
+错绑 0，重复付款 0，未授权付款 0，未决请求 0，故障恢复 3/3。
+
+同目录 JSON 提供付款 ID、消息 ID、授权版本、交易哈希、状态轨迹和实测余额变化。

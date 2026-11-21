@@ -23,6 +23,7 @@ async function main() {
   await registry.waitForDeployment();
 
   const addresses = {
+    deploymentId: require("node:crypto").randomUUID(),
     chainId: Number((await ethers.provider.getNetwork()).chainId),
     deployer: deployer.address,
     authorizedAgent: agent.address,

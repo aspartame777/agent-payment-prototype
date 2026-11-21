@@ -1,153 +1,115 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const assert = require("node:assert/strict");
 const { ethers } = require("hardhat");
-const { createPolicyEngine, PolicyError } = require("../src/policy");
 const { createVaspPair } = require("../src/travel-rule");
+const { createPolicyEngine } = require("../src/policy");
+const { fixture, faultCases } = require("./experiment");
 
-const samples = Math.max(3, Math.min(100, Number(process.env.EVAL_SAMPLES || 10)));
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-const percentile95 = (values) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
-const summarize = (values) => ({ medianMs: Number(median(values).toFixed(3)), p95Ms: Number(percentile95(values).toFixed(3)) });
-const timed = async (operation) => {
-  const start = process.hrtime.bigint();
-  const result = await operation();
-  return { result, elapsedMs: Number(process.hrtime.bigint() - start) / 1e6 };
-};
-
-async function main() {
-  const [deployer, principal, agent, recipient, nonWhitelisted] = await ethers.getSigners();
-  const Token = await ethers.getContractFactory("TestToken", deployer);
-  const token = await Token.deploy(ethers.parseUnits("1000000", 6));
-  await token.waitForDeployment();
-  const Registry = await ethers.getContractFactory("PaymentRegistry", deployer);
-  const registry = await Registry.deploy(agent.address);
-  await registry.waitForDeployment();
-  await (await token.transfer(principal.address, ethers.parseUnits(String(samples * 3 + 10), 6))).wait();
-  await (await token.connect(principal).approve(await registry.getAddress(), ethers.MaxUint256)).wait();
-
-  const policy = createPolicyEngine({ dailyLimit: 1000, perTransactionLimit: 25, recipients: [recipient.address] });
-  const authorization = policy.createAuthorization(principal.address);
-  const policyTimes = [];
-  const revokedAuthorizationTimes = [];
-  const outcomes = { allowed: 0, overLimit: 0, nonWhitelisted: 0, revoked: 0, expired: 0 };
-  for (let i = 0; i < samples; i++) {
-    const checked = await timed(() => policy.check({ authorization, principal: principal.address, recipient: recipient.address, amount: 1 }));
-    policyTimes.push(checked.elapsedMs);
-    checked.result.reserve();
-    outcomes.allowed++;
-  }
-  for (const [key, request, auth] of [
-    ["overLimit", { principal: principal.address, recipient: recipient.address, amount: 26 }, authorization],
-    ["nonWhitelisted", { principal: principal.address, recipient: nonWhitelisted.address, amount: 1 }, authorization],
-    ["revoked", { principal: principal.address, recipient: recipient.address, amount: 1 }, (() => { const value = policy.createAuthorization(principal.address); policy.revoke(value); return value; })()],
-    ["expired", { principal: principal.address, recipient: recipient.address, amount: 1 }, policy.createAuthorization(principal.address, { expiresInMs: -1 })]
-  ]) {
-    const measured = await timed(() => {
-      try { policy.check({ authorization: auth, ...request }); return "ACCEPTED"; }
-      catch (error) { if (!(error instanceof PolicyError)) throw error; return error.code; }
-    });
-    if (measured.result === "ACCEPTED") throw new Error(`${key} scenario unexpectedly passed policy`);
-    outcomes[key] = 1;
-    if (key === "revoked") revokedAuthorizationTimes.push(measured.elapsedMs);
-  }
-
-  const vasp = createVaspPair();
-  const vaspTimes = [];
-  const messageSizes = [];
-  const baselineTimes = [];
-  const baselineGas = [];
-  const delegatedTimes = [];
-  const delegatedGas = [];
-  const amountUnits = ethers.parseUnits("1", 6);
-  for (let i = 0; i < samples; i++) {
-    const baseline = await timed(async () => {
-      const tx = await token.connect(principal).transfer(recipient.address, amountUnits);
-      const receipt = await tx.wait();
-      baselineGas.push(Number(receipt.gasUsed));
-    });
-    baselineTimes.push(baseline.elapsedMs);
-
-    const travelRule = await timed(() => vasp.exchange({
-      paymentId: `eval-${i}-${ethers.hexlify(ethers.randomBytes(4))}`,
-      principalRef: principal.address,
-      recipientRef: recipient.address,
-      amount: 1,
-      asset: "pUSD"
-    }));
-    vaspTimes.push(travelRule.elapsedMs);
-    messageSizes.push(
-      Buffer.byteLength(JSON.stringify(travelRule.result.payload))
-      + Buffer.byteLength(JSON.stringify(travelRule.result.encryptedPayload))
-      + Buffer.byteLength(JSON.stringify({ signature: travelRule.result.signature }))
-      + Buffer.byteLength(JSON.stringify(travelRule.result.acknowledgement))
-    );
-
-    const delegated = await timed(async () => {
-      const paymentId = ethers.id(`eval-chain-${i}-${ethers.hexlify(ethers.randomBytes(4))}`);
-      const tx = await registry.connect(agent).payAndRecord(
-        paymentId, principal.address, recipient.address, await token.getAddress(), amountUnits,
-        `0x${travelRule.result.hash}`, ethers.keccak256(ethers.toUtf8Bytes(authorization.id))
-      );
-      const receipt = await tx.wait();
-      delegatedGas.push(Number(receipt.gasUsed));
-    });
-    delegatedTimes.push(delegated.elapsedMs + travelRule.elapsedMs);
-  }
-
-  const result = {
-    generatedAt: new Date().toISOString(),
-    environment: { chainId: Number((await ethers.provider.getNetwork()).chainId), samples, node: process.version },
-    policyOutcomes: outcomes,
-    policyCheckLatency: summarize(policyTimes),
-    revokedAuthorizationLatency: summarize(revokedAuthorizationTimes),
-    vaspExchangeLatency: summarize(vaspTimes),
-    travelRuleMessageSizeBytes: summarize(messageSizes),
-    baselineTokenTransfer: { latency: summarize(baselineTimes), gasUsed: summarize(baselineGas) },
-    delegatedPaymentWithTravelRule: { latency: summarize(delegatedTimes), gasUsed: summarize(delegatedGas) },
-    overhead: {
-      medianLatencyMs: Number((median(delegatedTimes) - median(baselineTimes)).toFixed(3)),
-      medianGas: median(delegatedGas) - median(baselineGas)
-    },
-    notes: [
-      "Synthetic local Hardhat measurements; not representative of public-chain or production VASP performance.",
-      "Latency is wall-clock time in one local run; rerun multiple times and report variation for formal conclusions.",
-      "Message size counts serialized synthetic payload, encrypted envelope, and signed acknowledgement; transport framing is excluded."
-    ]
-  };
-
-  const outputDirectory = path.join(__dirname, "..", "reports");
-  fs.mkdirSync(outputDirectory, { recursive: true });
-  fs.writeFileSync(path.join(outputDirectory, "evaluation-latest.json"), `${JSON.stringify(result, null, 2)}\n`);
-  const markdown = [
-    "# AgentPay Prototype Evaluation",
-    "",
-    `Generated: ${result.generatedAt}`,
-    `Environment: local Hardhat chain ${result.environment.chainId}; ${samples} samples per timing scenario; Node ${result.environment.node}.`,
-    "",
-    "## Results",
-    "",
-    "| Measure | Median | P95 / Outcome |",
-    "|---|---:|---:|",
-    `| Policy check | ${result.policyCheckLatency.medianMs} ms | ${result.policyCheckLatency.p95Ms} ms p95 |`,
-    `| Revoked authorization rejection | ${result.revokedAuthorizationLatency.medianMs} ms | ${result.revokedAuthorizationLatency.p95Ms} ms p95 |`,
-    `| VASP encrypt, exchange, decrypt, verify and acknowledge | ${result.vaspExchangeLatency.medianMs} ms | ${result.vaspExchangeLatency.p95Ms} ms p95 |`,
-    `| Serialized Travel Rule data | ${result.travelRuleMessageSizeBytes.medianMs} bytes | ${result.travelRuleMessageSizeBytes.p95Ms} bytes p95 |`,
-    `| Baseline ERC-20 transfer | ${result.baselineTokenTransfer.latency.medianMs} ms | ${result.baselineTokenTransfer.gasUsed.medianMs} gas median |`,
-    `| Delegated payment plus Travel Rule | ${result.delegatedPaymentWithTravelRule.latency.medianMs} ms | ${result.delegatedPaymentWithTravelRule.gasUsed.medianMs} gas median |`,
-    `| Added median latency / gas | ${result.overhead.medianLatencyMs} ms | ${result.overhead.medianGas} gas |`,
-    `| Policy scenarios | ${outcomes.allowed} allowed | ${outcomes.overLimit} over-limit, ${outcomes.nonWhitelisted} non-whitelisted, ${outcomes.revoked} revoked, ${outcomes.expired} expired rejected |`,
-    "",
-    "## Method and Limits",
-    "",
-    ...result.notes.map((note) => `- ${note}`),
-    "- This report measures the current prototype and does not establish legal compliance or production security."
-  ].join("\n");
-  fs.writeFileSync(path.join(outputDirectory, "evaluation-latest.md"), `${markdown}\n`);
-  console.log(markdown);
-  console.log(`\nSaved reports/evaluation-latest.json and reports/evaluation-latest.md`);
+function distribution(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return { median: Number(median.toFixed(3)), p95: sorted[Math.ceil(sorted.length * .95) - 1] };
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+async function compare(samples) {
+  const f = await fixture();
+  const directMs = [], fullMs = [], directGas = [], fullGas = [], wireBytes = [];
+  try {
+    // Both arms start with the same allowance, rules, account and request load.
+    await (await f.token.connect(f.principal).approve(f.agent.address, ethers.MaxUint256)).wait();
+    await (await f.token.connect(f.principal).approve(f.registry.target, ethers.MaxUint256)).wait();
+    const policy = createPolicyEngine({ dailyLimit: 100, perTransactionLimit: 25, recipients: [f.recipient.address] });
+    const mandate = f.snapshot().authorizations["1"];
+    async function direct() {
+      const start = performance.now();
+      const check = policy.check({ authorization: mandate, principal: f.principal.address, recipient: f.recipient.address, amount: 1 });
+      check.reserve();
+      const tx = await f.token.connect(f.agent).transferFrom(f.principal.address, f.recipient.address, 1_000_000n);
+      const receipt = await tx.wait();
+      directMs.push(performance.now() - start);
+      directGas.push(Number(receipt.gasUsed));
+    }
+    async function full(i) {
+      const start = performance.now();
+      const { body } = await f.pay("benchmark-" + i);
+      fullMs.push(performance.now() - start);
+      assert.equal(body.status, "CONFIRMED");
+      const receipt = await ethers.provider.getTransactionReceipt(body.transactionHash);
+      fullGas.push(Number(receipt.gasUsed));
+      const { evidence } = (await f.call("GET", "/audit/" + body.paymentId)).body;
+      const envelope = { ...evidence.encryptedPayload, signature: evidence.signature };
+      wireBytes.push(Buffer.byteLength(JSON.stringify(envelope)) + Buffer.byteLength(JSON.stringify(evidence.acknowledgement)));
+    }
+    for (let i = 0; i < samples; i++) {
+      if (i % 2) { await full(i); await direct(); } else { await direct(); await full(i); }
+    }
+    return { direct: { latencyMs: distribution(directMs), gas: distribution(directGas), vaspBytes: 0 },
+      full: { latencyMs: distribution(fullMs), gas: distribution(fullGas), vaspBytes: distribution(wireBytes) } };
+  } finally { f.close(); }
+}
+
+async function measureComponents(samples) {
+  const pair = createVaspPair();
+  const policy = createPolicyEngine({ dailyLimit: 100, perTransactionLimit: 25, recipients: ["recipient"] });
+  const authorization = policy.createAuthorization("principal");
+  const revoked = policy.createAuthorization("principal");
+  policy.revoke(revoked);
+  const checkMs = [], revokeMs = [], exchangeMs = [];
+  const input = { principal: "principal", recipient: "recipient", amount: 1 };
+  for (let i = 0; i < samples; i++) {
+    let start = performance.now();
+    policy.check({ ...input, authorization });
+    checkMs.push(performance.now() - start);
+    start = performance.now();
+    assert.throws(() => policy.check({ ...input, authorization: revoked }), e => e.code === "AUTH_REVOKED");
+    revokeMs.push(performance.now() - start);
+    start = performance.now();
+    await pair.exchange({ paymentId: "component-" + i, principalRef: "principal", recipientRef: "recipient",
+      mandateVersion: authorization.id, expiresAt: authorization.expiresAt, amountUnits: "1000000", asset: "pUSD" });
+    exchangeMs.push(performance.now() - start);
+  }
+  return { policyCheckMs: distribution(checkMs), revokedRejectionMs: distribution(revokeMs), vaspExchangeMs: distribution(exchangeMs) };
+}
+
+async function main() {
+  const samples = Number(process.env.EVAL_SAMPLES || 10);
+  if (!Number.isInteger(samples) || samples < 1 || samples > 100) throw Error("EVAL_SAMPLES must be an integer from 1 to 100");
+  const timings = await compare(samples);
+  const components = await measureComponents(samples);
+  const cases = await faultCases();
+  const recovery = cases.filter(r => r.recovery);
+  const metrics = {
+    incorrectBindings: cases.reduce((sum,r) => sum + r.incorrectBindings, 0),
+    duplicatePayments: cases.reduce((sum,r) => sum + Math.max(0, r.payments - 1), 0),
+    unauthorizedPayments: cases.filter(r => !r.shouldPay).reduce((sum,r) => sum + r.payments, 0),
+    unresolvedRequests: cases.filter(r => !["CONFIRMED", "REJECTED"].includes(r.finalStatus)).length,
+    successfulRecoveries: recovery.filter(r => r.finalStatus === "CONFIRMED" && r.payments === 1 && !r.incorrectBindings && r.ackRestored !== false).length,
+    recoveryAttempts: recovery.length
+  };
+  const notes = "相同委托人、收款人、授权规则和请求金额，每组各 " + samples +
+    " 笔，交替执行。两组预先批准代币额度。直接组由代理 transferFrom，完整组经过 API 处理、文件持久化、VASP 交换和合约登记。时延包含本机处理与 Hardhat 自动出块，未计 HTTP 网络传输。Gas 差值包括登记成本。传输字节仅计序列化密文信封及签名 ACK。";
+  const report = { generatedAt: new Date().toISOString(), chainId: 31337, samples, timings, components, metrics, cases, notes };
+  const rows = cases.map(r => `| ${r.scenario} | ${r.firstStatus} | ${r.finalStatus} | ${r.payments} | ${r.dailySpendDelta} |`);
+  const md = ["# 代理支付一致性实验", "", notes, "",
+    "| 路径 | 中位延迟 (ms) | P95 (ms) | 中位 Gas | VASP 字节/笔（中位） |", "|---|---:|---:|---:|---:|",
+    ...Object.entries(timings).map(([k,v]) => `| ${k} | ${v.latencyMs.median} | ${v.latencyMs.p95.toFixed(3)} | ${v.gas.median} | ${v.vaspBytes.median ?? 0} |`), "",
+    `单模块中位耗时（ms）：策略检查 ${components.policyCheckMs.median}，已撤销拒绝 ${components.revokedRejectionMs.median}，VASP 交换 ${components.vaspExchangeMs.median}。`, "",
+    "| 场景 | 首次结果 | 最终结果 | 链上付款次数 | 额度净占用 (pUSD) |", "|---|---|---|---:|---:|", ...rows, "",
+    `错绑 ${metrics.incorrectBindings}，重复付款 ${metrics.duplicatePayments}，未授权付款 ${metrics.unauthorizedPayments}，未决请求 ${metrics.unresolvedRequests}，故障恢复 ${metrics.successfulRecoveries}/${metrics.recoveryAttempts}。`,
+    "", "同目录 JSON 提供付款 ID、消息 ID、授权版本、交易哈希、状态轨迹和实测余额变化。"].join("\n");
+  const dir = path.join(__dirname, "..", "reports");
+  fs.writeFileSync(path.join(dir, "evaluation-latest.json"), JSON.stringify(report, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "evaluation-latest.md"), md + "\n");
+  console.log(md);
+  for (const r of cases) {
+    assert.equal(r.payments, Number(r.shouldPay), r.scenario);
+    assert.equal(r.finalStatus, r.shouldPay ? "CONFIRMED" : "REJECTED", r.scenario);
+    assert.equal(r.balanceDeltaUnits, r.shouldPay ? "1000000" : "0", r.scenario);
+    assert.equal(r.dailySpendDelta, Number(r.shouldPay), r.scenario);
+  }
+  assert.equal(metrics.incorrectBindings, 0);
+  assert.equal(metrics.successfulRecoveries, metrics.recoveryAttempts);
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -90,6 +90,11 @@ function updateSelectedAddresses() {
   updatePrincipalAuthorization();
 }
 
+function formFingerprint() {
+  return JSON.stringify({ amount: Number($("#amount-input").value), principalIndex: Number($("#principal-select").value),
+    recipientIndex: Number($("#recipient-select").value) });
+}
+
 function updatePrincipalAuthorization() {
   const principalIndex = $("#principal-select").value;
   const authorization = state.overview?.authorizations?.[principalIndex];
@@ -97,7 +102,9 @@ function updatePrincipalAuthorization() {
   const active = Boolean(authorization?.active);
   auth.textContent = active ? "该委托人授权有效" : "该委托人授权已撤销或过期";
   auth.classList.toggle("inactive", !active);
-  $("#submit-button").disabled = !active || state.requestPending;
+  const pendingKey = sessionStorage.getItem("payment:" + formFingerprint());
+  $("#submit-button").disabled = state.requestPending || (!active && !pendingKey);
+  if (!state.requestPending) $("#submit-button span").textContent = pendingKey ? "查询或恢复原付款" : "提交测试支付";
 }
 
 function renderPayments(items) {
@@ -235,7 +242,8 @@ $("#payment-form").addEventListener("submit", async (event) => {
   };
   const fingerprint = JSON.stringify(requestBody);
   if (!state.idempotencyKey || state.requestFingerprint !== fingerprint) {
-    state.idempotencyKey = crypto.randomUUID();
+    state.idempotencyKey = sessionStorage.getItem("payment:" + fingerprint) || crypto.randomUUID();
+    sessionStorage.setItem("payment:" + fingerprint, state.idempotencyKey);
     state.requestFingerprint = fingerprint;
   }
   state.requestPending = true;
@@ -250,12 +258,15 @@ $("#payment-form").addEventListener("submit", async (event) => {
       headers: { "Idempotency-Key": state.idempotencyKey },
       body: JSON.stringify(requestBody)
     });
-    if (result.status === "PENDING") {
-      resultPanel.textContent = `交易仍在确认中：${result.transactionHash || result.paymentId}。再次提交相同请求将查询同一笔交易，不会重复付款。`;
+    if (result.status !== "CONFIRMED") {
+      resultPanel.textContent = `请求状态 ${result.status}：${result.transactionHash || result.paymentId}。再次提交相同请求将查询同一笔交易，不会重复付款。`;
       resultPanel.hidden = false;
-      message.textContent = "正在等待链上确认。";
+      const labels = { RESERVED: "等待消息确认", ACKED: "消息已确认，等待提交结算",
+        PENDING: "等待链上确认", UNKNOWN: "广播结果待核对", REVIEW: "付款证据需要人工核对" };
+      message.textContent = labels[result.status] || "付款处理中";
       return;
     }
+    sessionStorage.removeItem("payment:" + fingerprint);
     state.idempotencyKey = null;
     state.requestFingerprint = null;
     resultPanel.innerHTML = `<b>支付已确认</b><br>付款委托人：${escapeHtml(result.principal)}<br>收款人：${escapeHtml(result.recipient)}<br>支付 ID：${escapeHtml(result.paymentId)}<br>交易哈希：<button class="hash-button" id="result-tx" title="查看交易详情">${escapeHtml(result.transactionHash)}</button><br>Travel Rule 哈希：${escapeHtml(result.travelRuleHash)}<br>消息 ID：${escapeHtml(result.messageId)}`;
@@ -264,9 +275,10 @@ $("#payment-form").addEventListener("submit", async (event) => {
     message.textContent = "交易已上链，支付记录与 Travel Rule 哈希已关联。";
     setToast("测试支付成功并已上链");
     await refresh();
-    await inspectPayment(result.paymentId);
+    await inspectPayment(result.chainPaymentId || result.paymentId);
   } catch (error) {
     if (error.status && error.status < 500) {
+      sessionStorage.removeItem("payment:" + fingerprint);
       state.idempotencyKey = null;
       state.requestFingerprint = null;
     }
@@ -279,10 +291,11 @@ $("#payment-form").addEventListener("submit", async (event) => {
   } finally {
     state.requestPending = false;
     button.querySelector("span").textContent = "提交测试支付";
-    button.disabled = !state.overview?.authorizations?.[$("#principal-select").value]?.active;
+    updatePrincipalAuthorization();
   }
 });
 
+$("#amount-input").addEventListener("input", updatePrincipalAuthorization);
 $("#refresh-button").addEventListener("click", refresh);
 $("#principal-select").addEventListener("change", updateSelectedAddresses);
 $("#recipient-select").addEventListener("change", updateSelectedAddresses);
