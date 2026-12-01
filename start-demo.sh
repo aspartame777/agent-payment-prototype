@@ -58,7 +58,7 @@ if [[ "$CHAIN_READY" != "1" ]]; then
   exit 1
 fi
 
-"$HARDHAT" run "$PROJECT_DIR/scripts/deploy.js" --network localhost
+"$HARDHAT" run "$PROJECT_DIR/scripts/deploy-v1.js" --network localhost
 node "$PROJECT_DIR/src/server.js" >"$API_LOG" 2>&1 &
 API_PID=$!
 API_READY=0

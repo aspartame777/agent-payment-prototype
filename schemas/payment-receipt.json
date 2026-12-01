@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/payment-receipt.json",
+  "title": "PaymentReceipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "chainId",
+    "paymentId",
+    "invoiceId",
+    "mandateHash",
+    "principal",
+    "agent",
+    "merchant",
+    "recipient",
+    "token",
+    "amount",
+    "travelRulePayloadHash",
+    "transactionReference",
+    "complianceProofHash",
+    "transactionHash",
+    "blockNumber"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "chainId": { "type": "integer", "minimum": 1 },
+    "paymentId": { "$ref": "#/$defs/bytes32" },
+    "invoiceId": { "$ref": "#/$defs/bytes32" },
+    "mandateHash": { "$ref": "#/$defs/bytes32" },
+    "principal": { "$ref": "#/$defs/address" },
+    "agent": { "$ref": "#/$defs/address" },
+    "merchant": { "$ref": "#/$defs/address" },
+    "recipient": { "$ref": "#/$defs/address" },
+    "token": { "$ref": "#/$defs/address" },
+    "amount": { "type": "string", "pattern": "^[0-9]+$" },
+    "travelRulePayloadHash": { "$ref": "#/$defs/bytes32" },
+    "transactionReference": { "$ref": "#/$defs/bytes32" },
+    "complianceProofHash": { "$ref": "#/$defs/bytes32" },
+    "transactionHash": { "$ref": "#/$defs/bytes32" },
+    "blockNumber": { "type": "integer", "minimum": 0 }
+  },
+  "$defs": {
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    }
+  }
+}

@@ -5,6 +5,7 @@ const { createPublicKey } = require("node:crypto");
 const { ethers } = require("ethers");
 const { createPolicyEngine } = require("./policy");
 const { createPayments, localAgent } = require("./payments");
+const { createV1Payments } = require("./payments-v1");
 const { AuditLog } = require("./audit");
 const { StateStore } = require("./state-store");
 const { TEST_ACCOUNT_DEFINITIONS } = require("./test-accounts");
@@ -32,7 +33,7 @@ async function readJson(request) {
 
 function respond(response, status, body) {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" });
-  response.end(JSON.stringify(body));
+  response.end(JSON.stringify(body, (_key, value) => (typeof value === "bigint" ? value.toString() : value)));
 }
 
 async function createApi({ provider, deployments, statePath, hooks }) {
@@ -49,6 +50,7 @@ async function createApi({ provider, deployments, statePath, hooks }) {
   let principalPolicyConfigs = {};
   let policy;
   let payments;
+  let v1 = null;
   const audit = new AuditLog(persistedState.auditEvents);
   let authorizations = new Map();
   const token = new ethers.Contract(deployments.token, TOKEN_ABI, provider);
@@ -257,6 +259,40 @@ async function createApi({ provider, deployments, statePath, hooks }) {
         verificationKeys: entry?.message ? Object.fromEntries(["sender", "receiver"].map(role =>
           [role, createPublicKey(persistedState.vaspKeys[role]).export({ type: "spki", format: "pem" })])) : null });
     }
+    if (v1 && request.method === "GET" && url.pathname === "/api/v1/resource") {
+      const paymentId = url.searchParams.get("paymentId");
+      if (paymentId) {
+        const receipt = await v1.receipt(paymentId);
+        return receipt.settled
+          ? respond(response, 200, {
+              resource: "AgentPay premium report",
+              content: "This resource is unlocked by a chain-verified agent payment.",
+              receipt
+            })
+          : respond(response, 402, { status: "UNSETTLED", receipt });
+      }
+      const principalIndex = Number(url.searchParams.get("principalIndex") || 1);
+      const recipientIndex = Number(url.searchParams.get("recipientIndex") || 3);
+      const amount = Number(url.searchParams.get("amount") || 2);
+      const resourceHash = ethers.id(url.searchParams.get("resource") || "premium-report");
+      const packageV1 = await v1.issue({
+        principalIndex,
+        recipientIndex,
+        amount,
+        resourceHash,
+        invoiceNonce: Date.now()
+      });
+      return respond(response, 402, { status: "PAYMENT_REQUIRED", scheme: "agentpay-402-v1", ...packageV1 });
+    }
+    if (v1 && request.method === "POST" && url.pathname === "/api/v1/settle") {
+      const body = await readJson(request);
+      if (!body.intent || !body.mandateHash) {
+        return respond(response, 400, { error: "INVALID_SETTLEMENT_PACKAGE" });
+      }
+      body.intent.amount = BigInt(body.intent.amount);
+      const paymentId = await v1.settle(body);
+      return respond(response, 201, { paymentId, receipt: await v1.receipt(paymentId) });
+    }
     const paymentRequestMatch = url.pathname.match(/^\/payment-requests\/([^/]+)$/);
     if (request.method === "GET" && paymentRequestMatch) {
       const r = requestFor(decodeURIComponent(paymentRequestMatch[1]));
@@ -329,6 +365,9 @@ async function createApi({ provider, deployments, statePath, hooks }) {
   const signer = localAgent(await registry.authorizedAgent(), provider);
   payments = createPayments({ store: stateStore, policy, authorizations, registry, token, signer,
     principalSigner: index => provider.getSigner(index), chainId: Number(network.chainId), hooks });
+  if (deployments.scheme === "v1") {
+    v1 = await createV1Payments({ deployments, provider, stateStore });
+  }
   for (const r of Object.values(persistedState.paymentRequests)) {
     await payments.progress(r);
   }

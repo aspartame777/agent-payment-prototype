@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/travel-rule-evidence.json",
+  "title": "TravelRuleEvidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "tier",
+    "messageId",
+    "paymentId",
+    "transactionReference",
+    "travelRulePayloadHash",
+    "originatorCommitment",
+    "beneficiaryCommitment",
+    "originatingVaspId",
+    "beneficiaryVaspId",
+    "attestationA",
+    "attestationB"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "tier": { "type": "string", "enum": ["MANDATORY", "ENHANCED"] },
+    "messageId": { "type": "string", "format": "uuid" },
+    "paymentId": { "$ref": "#/$defs/bytes32" },
+    "transactionReference": { "$ref": "#/$defs/bytes32" },
+    "travelRulePayloadHash": { "$ref": "#/$defs/bytes32" },
+    "originatorCommitment": { "$ref": "#/$defs/bytes32" },
+    "beneficiaryCommitment": { "$ref": "#/$defs/bytes32" },
+    "originatingVaspId": { "$ref": "#/$defs/bytes32" },
+    "beneficiaryVaspId": { "$ref": "#/$defs/bytes32" },
+    "attestationA": { "$ref": "vasp-attestation.json" },
+    "attestationB": { "$ref": "vasp-attestation.json" }
+  },
+  "$defs": {
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    }
+  }
+}

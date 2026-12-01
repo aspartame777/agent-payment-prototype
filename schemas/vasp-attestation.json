@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/vasp-attestation.json",
+  "title": "VaspAttestation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "vaspId",
+    "paymentIntentHash",
+    "transactionReference",
+    "travelRulePayloadHash",
+    "messageIdHash",
+    "signature"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "vaspId": { "$ref": "#/$defs/bytes32" },
+    "paymentIntentHash": { "$ref": "#/$defs/bytes32" },
+    "transactionReference": { "$ref": "#/$defs/bytes32" },
+    "travelRulePayloadHash": { "$ref": "#/$defs/bytes32" },
+    "messageIdHash": { "$ref": "#/$defs/bytes32" },
+    "signature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    }
+  },
+  "$defs": {
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    }
+  }
+}

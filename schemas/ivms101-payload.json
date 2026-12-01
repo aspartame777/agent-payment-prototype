@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/ivms101-payload.json",
+  "title": "Ivms101Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "profile",
+    "originator",
+    "beneficiary",
+    "originatingVasp",
+    "beneficiaryVasp",
+    "transaction",
+    "agent"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "profile": { "type": "string", "const": "IVMS101-MANDATORY" },
+    "originator": { "$ref": "#/$defs/party" },
+    "beneficiary": { "$ref": "#/$defs/party" },
+    "originatingVasp": { "$ref": "#/$defs/vasp" },
+    "beneficiaryVasp": { "$ref": "#/$defs/vasp" },
+    "transaction": { "$ref": "#/$defs/transaction" },
+    "agent": { "$ref": "#/$defs/agent" }
+  },
+  "$defs": {
+    "party": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "accountRef", "address"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "accountRef": { "type": "string", "minLength": 1 },
+        "address": { "$ref": "#/$defs/address" }
+      }
+    },
+    "vasp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vaspId", "vaspName"],
+      "properties": {
+        "vaspId": { "$ref": "#/$defs/bytes32" },
+        "vaspName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "transaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transactionReference", "asset", "amount", "timestamp"],
+      "properties": {
+        "transactionReference": { "$ref": "#/$defs/bytes32" },
+        "asset": { "$ref": "#/$defs/address" },
+        "amount": { "type": "string", "pattern": "^[0-9]+$" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "taskId", "mandateVersion"],
+      "properties": {
+        "agentId": { "$ref": "#/$defs/address" },
+        "taskId": { "type": "string", "minLength": 1 },
+        "mandateVersion": { "$ref": "#/$defs/bytes32" }
+      }
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    }
+  }
+}

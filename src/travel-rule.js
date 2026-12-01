@@ -1,7 +1,8 @@
 const crypto = require("node:crypto");
+const { canonicalizeJson } = require("./ivms101/canonicalize");
 
 function canonicalize(payload) {
-  return Buffer.from(JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(k => [k, payload[k]]))));
+  return Buffer.from(canonicalizeJson(payload));
 }
 
 function digest(bytes) {
@@ -74,7 +75,7 @@ function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [
     if (!ack || !verifyAcknowledgement(ack) || ack.payload.messageId !== payload.messageId ||
         message.messageId !== payload.messageId || ack.payload.hash !== message.hash || digest(bytes) !== message.hash ||
         !crypto.verify(null, bytes, sender, Buffer.from(signature, "base64")) ||
-        Object.keys(expected).some(k => payload[k] !== expected[k])) throw Error("Travel Rule binding mismatch");
+        Object.keys(expected).some(k => !canonicalize(payload[k]).equals(canonicalize(expected[k])))) throw Error("Travel Rule binding mismatch");
   }
   async function exchange(fields) {
     const message = prepare(fields);
@@ -83,7 +84,8 @@ function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [
     return message;
   }
   return { prepare, receive, verifyEnvelope, verifyAcknowledgement, verifyBinding, exchange,
-    acceptDuplicate(id) { if (seen.has(id) || receipts[id]) throw Error("Replay detected"); seen.add(id); } };
+    acceptDuplicate(id) { if (seen.has(id) || receipts[id]) throw Error("Replay detected"); seen.add(id); },
+    getReceipt(id) { return receipts[id] || null; } };
 }
 
-module.exports = { createVaspPair, createKeys, canonicalize };
+module.exports = { createVaspPair, createKeys, canonicalize, canonicalizeJson };
