@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/settlement-input.json",
+  "title": "SettlementInput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "intent",
+    "merchantSignature",
+    "mandateHash",
+    "attestationA",
+    "attestationB",
+    "complianceProof"
+  ],
+  "properties": {
+    "intent": { "$ref": "payment-intent.json" },
+    "merchantSignature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    },
+    "mandateHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "attestationA": { "$ref": "vasp-attestation.json" },
+    "attestationB": { "$ref": "vasp-attestation.json" },
+    "complianceProof": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]*$"
+    }
+  }
+}

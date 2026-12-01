@@ -237,6 +237,12 @@ npm run compile
 | `GET` | `/audit/{paymentId}` | 查询该笔支付的 API 审计事件及结果 |
 | `POST` | `/authorizations/revoke` | 撤销指定委托人的授权，JSON 可传 `principalIndex`（默认 1） |
 | `POST` | `/authorizations/reset` | 重置指定委托人的授权，JSON 可传 `principalIndex`（默认 1） |
+| `GET` | `/api/v1/resource` | 返回 402 PaymentIntent、Merchant 签名、VASP attestation 和 settlement package |
+| `POST` | `/api/v1/settle` | 将 v1 package 提交给 `AgentPayPayment` 合约结算 |
+| `GET` | `/api/v1/resource?paymentId=...` | 已结算时返回资源，否则返回 402 状态 |
+
+v1 合约流程由 `AgentPayPayment`、`DelegationRegistry` 和 `VaspRegistry` 提供。
+`scripts/deploy-v1.js` 部署 v1 合约和兼容旧流程的 `PaymentRegistry`。
 
 支付示例：
 
@@ -251,7 +257,11 @@ curl -X POST http://127.0.0.1:3000/payments \
 
 ```text
 contracts/                 Solidity 测试代币和支付登记合约
+contracts/interfaces/      AgentPay v1 冻结接口
+contracts/libraries/       AgentPay v1 类型和 EIP-712 工具
 src/server.js              本地 HTTP API、链交互和审计流程
+src/payments-v1.js         402 支付、mandate 和 VASP attestation 编排
+src/protocol-v1.js         v1 类型、hash 和签名辅助
 src/policy.js              授权、限额与收款白名单规则
 src/travel-rule.js         合成 VASP 消息加密、签名和重放检查
 src/audit.js               运行时 API 审计日志
@@ -260,6 +270,7 @@ public/index.html          控制台页面结构
 public/app.css             控制台样式
 public/app.js              控制台交互和数据刷新
 scripts/deploy.js          部署本地合约
+scripts/deploy-v1.js       部署 AgentPay v1 合约
 scripts/fund-additional-principals.js  为现有部署补足交易账户测试余额
 scripts/demo.js            独立模块演示
 scripts/evaluate.js        可重复的策略、消息与交易开销评估
