@@ -1,5 +1,8 @@
 # AgentPay Protocol v1
 
+The deployed proof-required profile, public inputs, retry rules and current trust assumptions are specified in [the ZK profile](../docs/zk-proof-format-v1.md). The sections below describe the original v1 baseline.
+
+
 This document is the frozen interface contract for the next implementation
 phase. Two people can develop against it independently. Do not change the
 types, fields, hashes, error codes, or state machine without first bumping

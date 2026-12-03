@@ -19,7 +19,7 @@ function createKeys() {
   return keys;
 }
 
-function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [], onSeenMessageIdsChange = () => {}, onReceipt = () => {} } = {}) {
+function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [], onSeenMessageIdsChange = () => {}, onReceipt = () => {}, receiverLabel = "VASP_B" } = {}) {
   const sender = crypto.createPrivateKey(keys.sender);
   const receiver = crypto.createPrivateKey(keys.receiver);
   const seen = new Set(seenMessageIds);
@@ -31,6 +31,9 @@ function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [
   const decryptionKey = derive(keys.decrypt, keys.encrypt);
   function prepare(fields) {
     const payload = { ...fields, version: 2, messageId: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    return seal(payload);
+  }
+  function seal(payload) {
     const bytes = canonicalize(payload);
     const nonce = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", encryptionKey, nonce);
@@ -58,7 +61,7 @@ function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [
       return saved;
     }
     if (seen.has(payload.messageId)) throw Error("Replay detected");
-    const ack = { accepted: true, by: "VASP_B", messageId: payload.messageId, hash, receivedAt: new Date().toISOString() };
+    const ack = { accepted: true, by: receiverLabel, messageId: payload.messageId, hash, receivedAt: new Date().toISOString() };
     const receipt = { payload: ack, signature: crypto.sign(null, canonicalize(ack), receiver).toString("base64") };
     receipts[payload.messageId] = receipt;
     onReceipt(payload.messageId, receipt);
@@ -83,7 +86,7 @@ function createVaspPair({ keys = createKeys(), receipts = {}, seenMessageIds = [
     verifyBinding(message, fields);
     return message;
   }
-  return { prepare, receive, verifyEnvelope, verifyAcknowledgement, verifyBinding, exchange,
+  return { prepare, seal, receive, verifyEnvelope, verifyAcknowledgement, verifyBinding, exchange,
     acceptDuplicate(id) { if (seen.has(id) || receipts[id]) throw Error("Replay detected"); seen.add(id); },
     getReceipt(id) { return receipts[id] || null; } };
 }

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentpay://schemas/zk-challenge.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "principalIndex",
+    "intent",
+    "merchantSignature",
+    "mandate",
+    "mandateHash",
+    "principalSignature",
+    "paymentId",
+    "travelRulePayloadHash",
+    "messageId",
+    "attestationA",
+    "signatureA",
+    "attestationB",
+    "signatureB",
+    "complianceProof",
+    "scheme",
+    "status"
+  ],
+  "properties": {
+    "principalIndex": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "intent": {
+      "$ref": "payment-intent.json"
+    },
+    "mandate": {
+      "$ref": "delegation-mandate.json"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "complianceProof": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{1408}$"
+    },
+    "scheme": {
+      "const": "agentpay-402-zk-v1"
+    },
+    "status": {
+      "const": "PAYMENT_REQUIRED"
+    },
+    "merchantSignature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    },
+    "mandateHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "principalSignature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    },
+    "paymentId": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "travelRulePayloadHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "attestationA": {
+      "$ref": "#/$defs/attestation"
+    },
+    "signatureA": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    },
+    "attestationB": {
+      "$ref": "#/$defs/attestation"
+    },
+    "signatureB": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    }
+  },
+  "$defs": {
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "const": 1
+        },
+        "vaspId": {
+          "$ref": "vasp-attestation.json#/$defs/bytes32"
+        },
+        "paymentIntentHash": {
+          "$ref": "vasp-attestation.json#/$defs/bytes32"
+        },
+        "transactionReference": {
+          "$ref": "vasp-attestation.json#/$defs/bytes32"
+        },
+        "travelRulePayloadHash": {
+          "$ref": "vasp-attestation.json#/$defs/bytes32"
+        },
+        "messageIdHash": {
+          "$ref": "vasp-attestation.json#/$defs/bytes32"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "vaspId",
+        "paymentIntentHash",
+        "transactionReference",
+        "travelRulePayloadHash",
+        "messageIdHash"
+      ]
+    }
+  }
+}

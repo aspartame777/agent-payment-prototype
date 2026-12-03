@@ -1,5 +1,8 @@
 # AgentPay Compliance Profile v1
 
+The deployed proof-required profile, public inputs, retry rules and current trust assumptions are specified in [the ZK profile](../docs/zk-proof-format-v1.md). The sections below describe the original v1 baseline.
+
+
 本文档是开放标准草案，供第三方合规工具和 verifier 使用。它把 AgentPay 的 mandate、402 PaymentIntent、Travel Rule evidence 和 receipt 组合成可独立验证的公开格式。
 
 ## 目标

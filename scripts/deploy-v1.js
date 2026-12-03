@@ -4,7 +4,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { TEST_ACCOUNT_DEFINITIONS } = require("../src/test-accounts");
 
-async function main() {
+async function main({writeDeployment = true} = {}) {
   const signers = await ethers.getSigners();
   const deployer = signers[0];
   const agent = signers[2];
@@ -35,10 +35,12 @@ async function main() {
   const vaspRegistry = await VaspRegistry.deploy();
   await vaspRegistry.waitForDeployment();
 
-  const AgentPayPayment = await ethers.getContractFactory("AgentPayPayment");
+  const verifier = await (await ethers.getContractFactory("Groth16Verifier")).deploy();
+  await verifier.waitForDeployment();
+  const AgentPayPayment = await ethers.getContractFactory("ProofRequiredPayment");
   const agentPayPayment = await AgentPayPayment.deploy(
     await delegationRegistry.getAddress(),
-    await vaspRegistry.getAddress()
+    await vaspRegistry.getAddress(), verifier.target
   );
   await agentPayPayment.waitForDeployment();
 
@@ -49,9 +51,19 @@ async function main() {
   await (await vaspRegistry.registerVasp(vaspAId, signers[13].address)).wait();
   await (await vaspRegistry.registerVasp(vaspBId, signers[14].address)).wait();
 
+  const { enroll, directory } = require("../src/compliance");
+  const a = await enroll(testAccounts.filter(account => account.roles.includes("PRINCIPAL")));
+  const b = await enroll(testAccounts.filter(account => account.roles.includes("RECIPIENT")));
+  for (const [id, tree] of [[vaspAId, a], [vaspBId, b]]) {
+    await (await vaspRegistry.updateCustomerRoot(id, ethers.toBeHex(BigInt(tree.root), 32))).wait();
+  }
+  const deploymentId = randomUUID();
+  fs.mkdirSync(directory, {recursive:true});
+  fs.writeFileSync(path.join(directory, deploymentId + ".json"), JSON.stringify([a,b]), {mode: 0o600});
   const addresses = {
+    complianceVerifier: verifier.target,
     scheme: "v1",
-    deploymentId: randomUUID(),
+    deploymentId,
     chainId: Number((await ethers.provider.getNetwork()).chainId),
     deployer: deployer.address,
     authorizedAgent: agent.address,
@@ -61,19 +73,21 @@ async function main() {
     vaspRegistry: await vaspRegistry.getAddress(),
     agentPayPayment: await agentPayPayment.getAddress(),
     merchantIndex: 12,
-    vaspA: { label: "VASP-A", vaspId: vaspAId, signerIndex: 13 },
-    vaspB: { label: "VASP-B", vaspId: vaspBId, signerIndex: 14 },
+    intermediaryVasp: {vaspId:ethers.id("VASP-INTERMEDIARY"),vaspName:"VASP-INTERMEDIARY"},
+    vaspA: { label: "VASP-A", vaspId: vaspAId, signer: signers[13].address, signerIndex: 13 },
+    vaspB: { label: "VASP-B", vaspId: vaspBId, signer: signers[14].address, signerIndex: 14 },
     testAccounts
   };
 
-  fs.writeFileSync(
-    path.join(__dirname, "..", "deployments.json"),
+  if (writeDeployment) fs.writeFileSync(
+    process.env.DEPLOYMENTS_PATH || path.join(__dirname, "..", "deployments.json"),
     `${JSON.stringify(addresses, null, 2)}\n`
   );
-  console.log(JSON.stringify(addresses, null, 2));
+  return addresses;
 }
 
-main().catch((error) => {
+module.exports = main;
+if (require.main === module) main().then(console.log).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

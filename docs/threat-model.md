@@ -1,5 +1,8 @@
 # AgentPay v1 Threat Model
 
+The deployed proof-required profile, public inputs, retry rules and current trust assumptions are specified in [the ZK profile](../docs/zk-proof-format-v1.md). The sections below describe the original v1 baseline.
+
+
 本文档描述当前本地原型的攻击者、信任边界、防护和剩余风险。它不构成生产安全或法律合规声明。
 
 ## 系统角色

@@ -12,7 +12,7 @@ const { TEST_ACCOUNT_DEFINITIONS } = require("./test-accounts");
 
 const PORT = Number(process.env.PORT || 3000);
 const RPC_URL = process.env.RPC_URL || "http://127.0.0.1:8545";
-const deploymentPath = path.join(__dirname, "..", "deployments.json");
+const deploymentPath = process.env.DEPLOYMENTS_PATH || path.join(__dirname, "..", "deployments.json");
 const publicDir = path.join(__dirname, "..", "public");
 
 const TOKEN_ABI = ["function allowance(address,address) view returns (uint256)", "function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"];
@@ -75,9 +75,10 @@ async function createApi({ provider, deployments, statePath, hooks }) {
 
   function sendStatic(response, pathname) {
     const files = {
-      "/": ["index.html", "text/html; charset=utf-8"],
-      "/index.html": ["index.html", "text/html; charset=utf-8"],
+      "/": [deployments.complianceVerifier ? "compliance.html" : "index.html", "text/html; charset=utf-8"],
+      "/index.html": [deployments.complianceVerifier ? "compliance.html" : "index.html", "text/html; charset=utf-8"],
       "/app.css": ["app.css", "text/css; charset=utf-8"],
+      "/compliance.js": ["compliance.js", "text/javascript; charset=utf-8"],
       "/app.js": ["app.js", "text/javascript; charset=utf-8"]
     };
     const file = files[pathname];
@@ -182,6 +183,8 @@ async function createApi({ provider, deployments, statePath, hooks }) {
     if (request.method === "GET" && url.pathname === "/health") {
       return respond(response, 200, { ok: true, chainId: deployments.chainId, token: deployments.token, paymentRegistry: deployments.paymentRegistry });
     }
+    if (deployments.complianceVerifier && !url.pathname.startsWith("/api/v1/"))
+      return respond(response, 404, {error:"UNKNOWN_ENDPOINT"});
     if (request.method === "GET" && url.pathname === "/api/overview") {
       return respond(response, 200, await chainOverview());
     }
@@ -259,13 +262,24 @@ async function createApi({ provider, deployments, statePath, hooks }) {
         verificationKeys: entry?.message ? Object.fromEntries(["sender", "receiver"].map(role =>
           [role, createPublicKey(persistedState.vaspKeys[role]).export({ type: "spki", format: "pem" })])) : null });
     }
+    if (v1 && request.method === "GET" && url.pathname === "/api/v1/mandates") {
+      const index = Number(url.searchParams.get("principalIndex") || 1);
+      return respond(response,200,require("./principal-request").principalRequest(deployments,index,persistedState.v1Mandates?.[index]));
+    }
+    if (v1 && request.method === "POST" && url.pathname === "/api/v1/mandates") {
+      const {principalIndex, mandate, signature, recipients} = await readJson(request);
+      return respond(response, 200, {mandateHash: await v1.acceptMandate(principalIndex, mandate, signature, recipients)});
+    }
     if (v1 && request.method === "GET" && url.pathname === "/api/v1/resource") {
       const paymentId = url.searchParams.get("paymentId");
       if (paymentId) {
         const receipt = await v1.receipt(paymentId);
+        const resource = url.searchParams.get("resource") || "premium-report";
+        if (deployments.complianceVerifier && await v1.payment.paidResource(paymentId) !== ethers.id(resource))
+          return respond(response,402,{status:"RESOURCE_PAYMENT_REQUIRED"});
         return receipt.settled
           ? respond(response, 200, {
-              resource: "AgentPay premium report",
+              resource: deployments.complianceVerifier ? resource : "AgentPay premium report",
               content: "This resource is unlocked by a chain-verified agent payment.",
               receipt
             })
@@ -275,22 +289,101 @@ async function createApi({ provider, deployments, statePath, hooks }) {
       const recipientIndex = Number(url.searchParams.get("recipientIndex") || 3);
       const amount = Number(url.searchParams.get("amount") || 2);
       const resourceHash = ethers.id(url.searchParams.get("resource") || "premium-report");
-      const packageV1 = await v1.issue({
-        principalIndex,
-        recipientIndex,
-        amount,
-        resourceHash,
-        invoiceNonce: Date.now()
+      if (deployments.complianceVerifier) {
+        const offers = {"premium-report":[3,2],"research-report":[4,2],"extended-report":[3,26]};
+        const name = url.searchParams.get("resource") || "premium-report";
+        if (!Object.hasOwn(offers,name) || offers[name][0] !== recipientIndex || offers[name][1] !== amount)
+          return respond(response,400,{error:"Offer amount or recipient does not match merchant terms"});
+      }
+      const fields = { principalIndex, recipientIndex, amount, resourceHash };
+      const key = request.headers["idempotency-key"];
+      const cacheId = key && ethers.id(key);
+      const previous = cacheId && persistedState.v1Challenges?.[cacheId];
+      if (previous && previous.fields !== JSON.stringify(fields)) return respond(response,409,{error:"IDEMPOTENCY_CONFLICT"});
+      let packageV1 = previous?.package;
+      if (!packageV1) {
+        packageV1 = await v1.issue({...fields, requestKey:deployments.complianceVerifier && (cacheId || ethers.hexlify(ethers.randomBytes(32))), invoiceNonce: BigInt(ethers.hexlify(ethers.randomBytes(16)))});
+        if (deployments.complianceVerifier) {
+          const stored = JSON.parse(JSON.stringify(packageV1, (_,v) => typeof v === "bigint" ? v.toString() : v));
+          stateStore.update(state => {
+            (state.v1Evidence ||= {})[stored.paymentId] = stored;
+            if (cacheId) (state.v1Challenges ||= {})[cacheId] = {fields:JSON.stringify(fields),package:stored};
+          });
+        }
+      }
+      packageV1 = {...packageV1};
+      if (deployments.complianceVerifier) delete packageV1.ivmsPayload;
+      return respond(response, 402, { status: "PAYMENT_REQUIRED", scheme: deployments.complianceVerifier ? "agentpay-402-zk-v1" : "agentpay-402-v1", ...packageV1 });
+    }
+    const auditPrefix = "/api/v1/audit/";
+    if (deployments.complianceVerifier && request.method === "GET" && url.pathname.startsWith(auditPrefix)) {
+      const paymentId = url.pathname.slice(auditPrefix.length);
+      if (!ethers.isHexString(paymentId,32)) return respond(response,400,{error:"INVALID_PAYMENT_ID"});
+      const draft = Object.values(persistedState.v1Drafts || {}).find(entry => entry.paymentId === paymentId);
+      const quote = persistedState.v1Evidence?.[paymentId];
+      const submission = persistedState.v1Transactions?.[paymentId];
+      const receipt = await v1.receipt(paymentId);
+      if (!draft && !quote && !receipt.settled) return respond(response,404,{error:"UNKNOWN_PAYMENT"});
+      const messageId = quote?.messageId || draft?.message.messageId;
+      const relayAck = persistedState.v1Relay?.incomingReceipts[messageId];
+      const ack = persistedState.v1Relay?.outgoingReceipts[messageId] || persistedState.v1VaspReceipts?.[messageId];
+      const mined = submission && await provider.getTransactionReceipt(submission.hash);
+      const attempts = persistedState.v1SettlementAttempts?.[paymentId] || [];
+      const lastAttempt = attempts.at(-1)?.status;
+      const status = receipt.settled ? "SETTLED"
+        : mined && !mined.status ? "REJECTED"
+        : submission && !mined && lastAttempt !== "REJECTED" ? "REVIEW"
+        : lastAttempt || (quote ? "QUOTED" : "PREPARING");
+      return respond(response,200,{
+        paymentId, invoiceId:quote?.intent.invoiceId || draft?.invoiceId || receipt.invoiceId,
+        mandateHash:quote?.mandateHash || draft?.authorization.mandateHash || receipt.mandateHash,
+        authorizationCheckedAt:draft?.message.payload.createdAt,
+        messageId, acknowledgedAt:ack?.payload.receivedAt,
+        intermediaryAcknowledgement: relayAck && {vasp:relayAck.payload.by, receivedAt:relayAck.payload.receivedAt,
+          payloadHash:"0x"+relayAck.payload.hash},
+        travelRulePayloadHash:quote?.travelRulePayloadHash || (draft && "0x"+draft.message.hash) || receipt.travelRulePayloadHash,
+        quoted:Boolean(quote),
+        submission:submission && {transactionHash:submission.hash, preparedAt:submission.preparedAt, broadcastAttemptedAt:submission.broadcastAttemptedAt,
+          blockNumber:mined?.blockNumber, outcome:mined ? (mined.status ? "MINED" : "REVERTED") : "UNCONFIRMED"},
+        status,
+        attempts, receipt:receipt.settled ? receipt : null
       });
-      return respond(response, 402, { status: "PAYMENT_REQUIRED", scheme: "agentpay-402-v1", ...packageV1 });
     }
     if (v1 && request.method === "POST" && url.pathname === "/api/v1/settle") {
       const body = await readJson(request);
       if (!body.intent || !body.mandateHash) {
         return respond(response, 400, { error: "INVALID_SETTLEMENT_PACKAGE" });
       }
+      if (deployments.complianceVerifier) {
+        const original = persistedState.v1Evidence?.[body.paymentId];
+        if (!original) return respond(response,404,{error:"UNKNOWN_CHALLENGE"});
+        if (body.principalIndex !== original.principalIndex) return respond(response,400,{error:"PRINCIPAL_MISMATCH"});
+      }
       body.intent.amount = BigInt(body.intent.amount);
-      const paymentId = await v1.settle(body);
+      const track = (status, reason) => {
+        if (deployments.complianceVerifier) stateStore.update(state => {
+          const attempts = (state.v1SettlementAttempts ||= {});
+          (attempts[body.paymentId] ||= []).push({at:new Date().toISOString(),status,reason});
+        });
+      };
+      track("REQUESTED");
+      let paymentId;
+      try { paymentId = await v1.settle(body); }
+      catch (error) {
+        const rejected = error.status === 422 || error.code === "CALL_EXCEPTION" || typeof error.data === "string" ||
+          error.message.startsWith("Conflicting ") || error.message === "Payment reference mismatch";
+        if (rejected) {
+          const reason = v1.rejectionReason(error);
+          track("REJECTED",reason);
+          return respond(response,422,{error:"SETTLEMENT_REJECTED",reason});
+        }
+        track("REVIEW",error.status === 409 ? "SIGNER_BUSY" : "UNCONFIRMED");
+        const submission = persistedState.v1Transactions?.[body.paymentId];
+        if (error.status === 202 || (submission && !submission.outcome))
+          return respond(response,202,{status:"REVIEW",paymentId:body.paymentId,transactionHash:submission?.hash});
+        throw error;
+      }
+      track("SETTLED");
       return respond(response, 201, { paymentId, receipt: await v1.receipt(paymentId) });
     }
     const paymentRequestMatch = url.pathname.match(/^\/payment-requests\/([^/]+)$/);
@@ -366,29 +459,36 @@ async function createApi({ provider, deployments, statePath, hooks }) {
   payments = createPayments({ store: stateStore, policy, authorizations, registry, token, signer,
     principalSigner: index => provider.getSigner(index), chainId: Number(network.chainId), hooks });
   if (deployments.scheme === "v1") {
-    v1 = await createV1Payments({ deployments, provider, stateStore });
+    v1 = await createV1Payments({ deployments, provider, stateStore, hooks });
   }
   for (const r of Object.values(persistedState.paymentRequests)) {
     await payments.progress(r);
   }
-  return handle;
+  if (!deployments.complianceVerifier) return handle;
+  // The local service shares a single agent signer. Serialize writes and concurrent retries.
+  let queue = Promise.resolve();
+  return (request,response) => {
+    const current = queue.then(() => handle(request,response));
+    queue = current.catch(() => {});
+    return current;
+  };
 }
 
-async function start() {
+async function start({hooks} = {}) {
   const deployments = JSON.parse(fs.readFileSync(deploymentPath, "utf8"));
   const provider = new ethers.JsonRpcProvider(RPC_URL, undefined, { cacheTimeout: -1 });
-  const handle = await createApi({ provider, deployments, statePath: process.env.STATE_PATH });
+  const handle = await createApi({ provider, deployments, statePath: process.env.STATE_PATH, hooks });
   http.createServer((request, response) => {
     handle(request, response).catch((error) => {
       console.error(error);
-      respond(response, 500, { error: "INTERNAL_ERROR", message: error.message });
+      respond(response, error.status || 500, { error: error.status ? "REQUEST_REJECTED" : "INTERNAL_ERROR", message: error.message });
     });
   }).listen(PORT, "127.0.0.1", () => {
     console.log(`Prototype API listening at http://127.0.0.1:${PORT}`);
   });
 }
 
-module.exports = { createApi };
+module.exports = { createApi, start };
 
 if (require.main === module) start().catch((error) => {
   console.error(error);

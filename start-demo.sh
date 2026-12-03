@@ -31,6 +31,10 @@ if curl -fsS -X POST http://127.0.0.1:8545 \
   exit 1
 fi
 
+if [[ ! -f zk-artifacts/payment.zkey || ! -f zk-artifacts/compliance.wasm ]]; then
+  bash scripts/setup-zk.sh
+fi
+
 CHAIN_LOG="$PROJECT_DIR/.local-chain.log"
 API_LOG="$PROJECT_DIR/.local-api.log"
 CHAIN_PID=""
@@ -76,6 +80,6 @@ fi
 
 echo
 echo "Local chain and payment API are ready. Keep this terminal open."
-echo "In another terminal run: cd \"$PROJECT_DIR\" && ./scripts/smoke-test.sh"
+echo "Open http://127.0.0.1:3000 and run npm run authorize:v1 in a second project terminal."
 echo "Press Control-C here to stop the demo."
 wait "$API_PID"

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentPay · API 购买</title><link rel="stylesheet" href="/app.css"><script defer src="/compliance.js"></script></head>
+<body><main class="page-shell"><section class="panel"><h1>购买 API 报告</h1>
+<p>委托代理向 Finley Rhodes 支付 2 pUSD。法人付款会经过中间 VASP 转发。</p>
+<label for="principal">委托人</label>
+<select id="principal">
+  <option value="1">Harper Wells（自然人）</option>
+  <option value="10">Example Commerce Limited（法人）</option>
+</select>
+<button type="button" id="authorize">用委托人钱包签署授权</button>
+<button type="button" id="revoke">用委托人钱包撤销授权</button>
+<button type="button" id="issue">获取 402 报价</button>
+<button type="button" id="invalid" disabled>测试无效证明</button>
+<button type="button" id="limit">测试单笔超限（26 pUSD）</button>
+<button type="button" id="blocked">测试白名单外收款人</button>
+<button type="button" id="pay" disabled>结算或重试</button>
+<button type="button" id="unlock" disabled>读取报告</button>
+<button type="button" id="audit" disabled>查看付款审计</button>
+<button type="button" id="export" disabled>下载公开核验凭据</button>
+<button type="button" id="new">开始另一笔购买</button>
+<pre id="result" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></section></main></body></html>

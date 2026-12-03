@@ -8,7 +8,8 @@ const TEST_ACCOUNT_DEFINITIONS = [
   { index: 6, name: "Sawyer Bennett", roles: ["PRINCIPAL", "RECIPIENT"] },
   { index: 7, name: "Ari Morgan", roles: ["PRINCIPAL", "RECIPIENT"] },
   { index: 8, name: "Remy Sullivan", roles: ["PRINCIPAL", "RECIPIENT"] },
-  { index: 9, name: "Sage Carter", roles: ["PRINCIPAL", "RECIPIENT"] }
+  { index: 9, name: "Sage Carter", roles: ["PRINCIPAL", "RECIPIENT"] },
+  { index: 10, name: "Example Commerce Limited", roles: ["PRINCIPAL"], entityType: "LEGAL_PERSON" }
 ];
 
 module.exports = { TEST_ACCOUNT_DEFINITIONS };
