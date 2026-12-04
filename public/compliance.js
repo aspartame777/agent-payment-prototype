@@ -1,8 +1,24 @@
 let challenge;
+let settled = false;
+const reportStatus = document.querySelector("#report-status");
+for (const mode of document.querySelectorAll('[name="payment-mode"]')) {
+  mode.addEventListener("change", () => {
+    const report = mode.value === "report";
+    document.querySelector("#payment-form").hidden = report;
+    document.querySelector("#report-flow").hidden = !report;
+    document.querySelector("#custom-output").hidden = report;
+    document.querySelector("#report-output").hidden = !report;
+    document.querySelector("#result-heading").textContent = (report ? "API 报告购买" : "自定义测试支付") + " · 结果与审计";
+  });
+}
 let key = sessionStorage.agentPayRequest || (sessionStorage.agentPayRequest = crypto.randomUUID());
-const principal = document.querySelector("#principal");
-principal.value = sessionStorage.agentPayPrincipal === "10" ? "10" : "1";
-let pendingActions = 0;
+const principal = document.querySelector("#principal-select");
+
+const quoteReference = document.querySelector("#quote-reference");
+
+const actionButtons = [...document.querySelectorAll(".demo-actions button")];
+const quoteActions = new Set(["pay", "invalid", "unlock", "export", "audit"]);
+let actionPending = false;
 const result = document.querySelector("#result");
 async function action(id) {
   if (id === "export") {
@@ -17,7 +33,9 @@ async function action(id) {
   if (id === "new") {
     key = sessionStorage.agentPayRequest = crypto.randomUUID();
     challenge = null;
-    for (const name of ["pay","invalid","unlock","export","audit"]) document.getElementById(name).disabled = true;
+    settled = false;
+    reportStatus.textContent = "等待报价";
+    quoteReference.hidden = true;
     return {status:"请获取新报价"};
   }
   if (id === "authorize" || id === "revoke") {
@@ -54,8 +72,13 @@ async function action(id) {
     const response = await fetch("/api/v1/resource?principalIndex="+principal.value,{headers:{"Idempotency-Key":key}});
     const body = await response.json();
     if (response.status !== 402 || !body.paymentId) throw Error(body.message || body.error);
+    if (challenge?.paymentId !== body.paymentId) {
+      settled = false;
+      reportStatus.textContent = "已取得报价 · 2 pUSD";
+    }
     challenge = body;
-    for (const button of document.querySelectorAll("button")) button.disabled = false;
+    quoteReference.textContent = "当前付款 ID · " + body.paymentId;
+    quoteReference.hidden = false;
     return {status:body.status,paymentId:body.paymentId,travelRulePayloadHash:body.travelRulePayloadHash};
   }
   if (id === "audit") return (await fetch("/api/v1/audit/"+challenge.paymentId)).json();
@@ -68,21 +91,48 @@ async function action(id) {
   const response = await fetch("/api/v1/settle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   return response.json();
 }
-principal.addEventListener("change",async () => {
+function syncActions() {
+  principal.disabled = actionPending;
+  document.querySelector("#pay").textContent = settled ? "重试原付款" : "确认付款";
+  for (const button of actionButtons) {
+    button.disabled = actionPending || (!challenge && quoteActions.has(button.id)) || (button.id === "unlock" && !settled);
+  }
+}
+
+principal.addEventListener("change", async () => {
+  document.querySelector("#payment-result").hidden = true;
   sessionStorage.agentPayPrincipal = principal.value;
-  result.textContent = JSON.stringify(await action("new"),null,2);
+  result.textContent = JSON.stringify(await action("new"), null, 2);
+  result.classList.remove("error");
+  syncActions();
 });
-for (const button of document.querySelectorAll("button")) {
-  button.addEventListener("click",async () => {
-    button.disabled = true;
-    pendingActions += 1;
-    principal.disabled = true;
-    try { result.textContent = JSON.stringify(await action(button.id),null,2); }
-    catch (error) { result.textContent = error instanceof TypeError && button.id === "pay" ? "REVIEW · 连接中断。恢复连接后使用原报价重试，核对链上回执。" : error.message; }
-    finally {
-      button.disabled = false;
-      pendingActions -= 1;
-      principal.disabled = pendingActions > 0;
+
+for (const button of actionButtons) {
+  button.addEventListener("click", async () => {
+    actionPending = true;
+    syncActions();
+    try {
+      const data = await action(button.id);
+      if (button.id === "pay" && data.receipt?.settled) {
+        settled = true;
+        reportStatus.textContent = "已结算 · 2 pUSD";
+        const audit = await action("audit").catch(() => null);
+        if (audit?.submission?.transactionHash) reportStatus.textContent += " · 交易哈希 " + audit.submission.transactionHash;
+      }
+      if (button.id === "audit" && data.status === "SETTLED") settled = true;
+      result.classList.toggle("error", Boolean(data.error));
+      result.textContent = JSON.stringify(data, null, 2);
+    } catch (error) {
+      result.classList.add("error");
+      result.textContent = error instanceof TypeError && button.id === "pay"
+        ? "REVIEW · 连接中断。恢复连接后使用原报价重试，核对链上回执。"
+        : error.message;
+    } finally {
+      actionPending = false;
+      syncActions();
+      if (["test-transfer", "pay", "authorize", "revoke"].includes(button.id)) refresh();
     }
   });
 }
+
+syncActions();

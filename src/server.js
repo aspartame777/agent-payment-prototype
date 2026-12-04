@@ -183,8 +183,36 @@ async function createApi({ provider, deployments, statePath, hooks }) {
     if (request.method === "GET" && url.pathname === "/health") {
       return respond(response, 200, { ok: true, chainId: deployments.chainId, token: deployments.token, paymentRegistry: deployments.paymentRegistry });
     }
-    if (deployments.complianceVerifier && !url.pathname.startsWith("/api/v1/"))
+    if (deployments.complianceVerifier && request.method === "GET" && /^\/api\/v1\/(blocks(?:\/\d+)?|transactions\/0x[0-9a-fA-F]{64})$/.test(url.pathname))
+      url.pathname = url.pathname.replace("/api/v1/", "/api/");
+    else if (deployments.complianceVerifier && !url.pathname.startsWith("/api/v1/"))
       return respond(response, 404, {error:"UNKNOWN_ENDPOINT"});
+    if (deployments.complianceVerifier && request.method === "GET" && url.pathname === "/api/v1/dashboard") {
+      const { chainId, blockNumber, token, authorizedAgent, accounts } = await chainOverview();
+      const policies = {};
+      const signed = {};
+      for (const account of principals) {
+        const saved = persistedState.v1Mandates?.[account.index];
+        const hash = saved?.mandateHash;
+        signed[account.index] = {active: Boolean(hash && await v1.registry.isMandateActive(hash))};
+        const allowed = hash ? await Promise.all(recipients.map(r => v1.registry.recipientAllowed(hash,r.address))) : [];
+        policies[account.index] = {
+          recipients: recipients.filter((r,i) => allowed[i]).map(r => r.address),
+          perTransactionLimit: saved ? ethers.formatUnits(saved.mandate.perTransactionLimit,6) : null
+        };
+      }
+      return respond(response, 200, {
+        registry: deployments.agentPayPayment, principalPolicies: policies, authorizations: signed,
+        chainId, blockNumber, token, authorizedAgent, accounts,
+        paymentContract: deployments.agentPayPayment,
+        payments: (await v1.payment.queryFilter(v1.payment.filters.PaymentSettled(), 0, blockNumber)).reverse().map(event => ({
+          paymentId:event.args.paymentId, amount:ethers.formatUnits(event.args.amount,6),
+          block:event.blockNumber, blockNumber:event.blockNumber, transactionHash:event.transactionHash,
+          principal:event.args.principal, agent:event.args.agent, recipient:event.args.recipient,
+          travelRuleHash:event.args.travelRulePayloadHash, authorizationIdHash:event.args.mandateHash
+        }))
+      });
+    }
     if (request.method === "GET" && url.pathname === "/api/overview") {
       return respond(response, 200, await chainOverview());
     }
@@ -288,11 +316,17 @@ async function createApi({ provider, deployments, statePath, hooks }) {
       const principalIndex = Number(url.searchParams.get("principalIndex") || 1);
       const recipientIndex = Number(url.searchParams.get("recipientIndex") || 3);
       const amount = Number(url.searchParams.get("amount") || 2);
-      const resourceHash = ethers.id(url.searchParams.get("resource") || "premium-report");
+      let resourceHash = ethers.id(url.searchParams.get("resource") || "premium-report");
       if (deployments.complianceVerifier) {
         const offers = {"premium-report":[3,2],"research-report":[4,2],"extended-report":[3,26]};
         const name = url.searchParams.get("resource") || "premium-report";
-        if (!Object.hasOwn(offers,name) || offers[name][0] !== recipientIndex || offers[name][1] !== amount)
+        if (name === "sandbox-transfer") {
+          const rawAmount = url.searchParams.get("amount") || "";
+          if (!/^\d{1,6}(?:\.\d{1,6})?$/.test(rawAmount) || amount <= 0 ||
+              !testAccounts.some(account => account.index === recipientIndex && account.roles.includes("RECIPIENT")))
+            return respond(response,400,{error:"请选择有效账户并输入正数金额（最多六位小数）"});
+          resourceHash = ethers.id("sandbox-transfer");
+        } else if (!Object.hasOwn(offers,name) || offers[name][0] !== recipientIndex || offers[name][1] !== amount)
           return respond(response,400,{error:"Offer amount or recipient does not match merchant terms"});
       }
       const fields = { principalIndex, recipientIndex, amount, resourceHash };
