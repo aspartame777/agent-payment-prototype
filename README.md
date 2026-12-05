@@ -1,6 +1,8 @@
 # AgentPay
 
-AgentPay 是 MSBD5017 第 004 组的本地支付原型，结合 Topic 6 的 Travel Rule 记录与 Topic 7 的受限代理付款。委托人先签署付款授权，代理再向商户请求付费 API 的 HTTP 402 报价。两家模拟 VASP 在链下直接交换签名、加密的身份记录。链上合约检查授权、VASP 签名和 Groth16 证明，完成 pUSD 转账，并把 Travel Rule 记录的哈希与付款一起登记。重试沿用原付款标识，已结算付款可以取回原回执。
+AgentPay 是基于 MSBD5017 课程开发的的本地支付原型项目，实现了 Asset Track 中 Topic 6 的 Travel Rule 记录与 Topic 7 的受限代理付款功能。
+
+委托人先签署付款授权，代理再向商户请求付费 API 的 HTTP 402 报价。两家模拟 VASP 在链下直接交换签名、加密的身份记录。链上合约检查授权、VASP 签名和 Groth16 证明，完成 pUSD 转账，并把 Travel Rule 记录的哈希与付款一起登记。重试沿用原付款标识，已结算付款可以取回原回执。
 
 ## 环境要求
 
