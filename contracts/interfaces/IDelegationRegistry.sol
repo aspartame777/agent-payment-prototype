@@ -19,6 +19,7 @@ interface IDelegationRegistry {
     error InvalidPrincipalSignature();
     error InvalidMandateSchema(uint64 actual, uint64 expected);
     error MandateAlreadyRegistered(bytes32 mandateHash);
+    error StaleMandateNonce(uint64 supplied, uint64 latest);
     error MandateAlreadyRevoked(bytes32 mandateHash);
     error MandateExpired(bytes32 mandateHash);
     error InvalidMandateWindow();
@@ -44,7 +45,7 @@ interface IDelegationRegistry {
 
     /// @notice Registers a Principal-signed mandate together with its sorted,
     /// de-duplicated recipient allowlist. Callable by any account that has a
-    /// valid Principal signature.
+    /// valid Principal signature. A newer nonce replaces the previous mandate.
     function registerMandate(
         AgentPayTypes.DelegationMandate calldata mandate,
         address[] calldata recipients,
@@ -76,6 +77,7 @@ interface IDelegationRegistry {
         view
         returns (bool);
 
+    /// @notice Returns the principal and token daily total referenced by this mandate.
     function dailySpent(bytes32 mandateHash, uint256 day) external view returns (uint256);
 
     /// @notice Day index in Hong Kong time. day = (timestamp + 8 hours) / 1 days.

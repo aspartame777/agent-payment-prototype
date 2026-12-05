@@ -73,7 +73,6 @@ async function main({writeDeployment = true} = {}) {
     vaspRegistry: await vaspRegistry.getAddress(),
     agentPayPayment: await agentPayPayment.getAddress(),
     merchantIndex: 12,
-    intermediaryVasp: {vaspId:ethers.id("VASP-INTERMEDIARY"),vaspName:"VASP-INTERMEDIARY"},
     vaspA: { label: "VASP-A", vaspId: vaspAId, signer: signers[13].address, signerIndex: 13 },
     vaspB: { label: "VASP-B", vaspId: vaspBId, signer: signers[14].address, signerIndex: 14 },
     testAccounts

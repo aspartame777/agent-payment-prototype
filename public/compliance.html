@@ -42,6 +42,7 @@
               <div class="form-grid">
                 <label class="field"><span>付款委托人</span><select id="principal-select" required><option value="">正在读取账户…</option></select><small id="principal-address" class="field-hint">—</small></label>
                 <label class="field"><span>代理账户</span><input id="agent-address" readonly value="读取中"></label>
+                <div class="field"><span>单日限额（香港时间）</span><div id="daily-limit" class="readonly-value">—</div></div>
               </div>
               <fieldset class="payment-modes"><legend>付款用途</legend>
                 <label><input type="radio" name="payment-mode" value="custom" checked> 自定义测试支付</label>
@@ -50,7 +51,7 @@
             <form id="payment-form"><div class="form-grid">
                 <label class="field field-wide"><span>收款人账户 <small>仅显示白名单账户</small></span><select id="recipient-select" required><option value="">正在读取账户…</option></select><small id="recipient-address" class="field-hint">—</small></label>
                 <label class="field"><span>支付金额</span><span class="amount-input"><input id="amount-input" type="number" min="0.000001" max="25" step="0.000001" value="2" required><b>pUSD</b></span></label>
-                <div class="field"><span>单笔上限</span><div class="readonly-value">25 pUSD</div></div>
+                <div class="field"><span>单笔上限</span><div id="transaction-limit" class="readonly-value">25 pUSD</div></div>
               </div>
               <div class="policy-note"><span class="note-indicator"></span><span>支付将依序通过授权与策略检查、Travel Rule 消息交换，再提交至本地链。</span></div>
               <div class="form-footer"><p id="form-message" role="status">测试资产仅存在于本地链。</p><button id="submit-button" class="primary-button" type="submit"><span>提交测试支付</span><b>→</b></button></div>
@@ -59,8 +60,8 @@
             <div class="panel-heading"><div><p class="eyebrow">HTTP 402</p><h2>购买 API 报告</h2></div><span class="status-pill">2 pUSD</span></div>
             <p class="subheading">使用上方选定的委托人向 Finley Rhodes 购买报告。</p>
           <div class="demo-actions">
-            <button type="button" id="authorize" class="demo-button">用委托人钱包签署授权</button>
-            <button type="button" id="revoke" class="demo-button">用委托人钱包撤销授权</button>
+            <button type="button" id="authorize" class="demo-button">签署委托人授权</button>
+            <button type="button" id="revoke" class="demo-button">撤销委托人授权</button>
           </div>
           <div class="demo-actions">
             <button type="button" id="issue" class="primary-button">获取付款报价（HTTP 402）</button>
@@ -73,6 +74,7 @@
             <div class="demo-actions">
               <button type="button" id="invalid" class="demo-button" disabled>测试无效证明</button>
               <button type="button" id="limit" class="demo-button">测试单笔超限（26 pUSD）</button>
+              <button type="button" id="authorize-restricted" class="demo-button">签署受限测试授权（仅 Finley）</button>
               <button type="button" id="blocked" class="demo-button">测试白名单外收款人</button>
             </div>
           </details>

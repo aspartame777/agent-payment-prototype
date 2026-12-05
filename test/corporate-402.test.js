@@ -10,9 +10,9 @@ const {createVaspPair} = require("../src/travel-rule");
 const {signMandate} = require("../src/protocol-v1");
 const {verifySettlement} = require("../verifier/agentpay-verify");
 
-describe("Corporate 402 with intermediary VASP", function () {
+describe("Corporate 402 between two VASPs", function () {
   this.timeout(60000);
-  it("recovers both relay legs and settles the original corporate invoice once", async () => {
+  it("recovers a lost beneficiary ACK and settles the original corporate invoice once", async () => {
     const deployment = await deploy({writeDeployment:false});
     const directory = fs.mkdtempSync(path.join(os.tmpdir(),"agentpay-corporate-"));
     const statePath = path.join(directory,"state.json");
@@ -42,26 +42,17 @@ describe("Corporate 402 with intermediary VASP", function () {
       });
       assert.equal(registration.status,200);
       const resource = "/api/v1/resource?principalIndex=10";
-      const key = "corporate-relay";
+      const key = "corporate-direct";
       const quote = () => request("GET",resource,null,key);
 
-      hooks.beforeVaspRelayForward = () => { throw Error("Intermediary stopped before forwarding"); };
-      await assert.rejects(quote(),/stopped before forwarding/);
+      hooks.afterVaspReceive = () => { throw Error("Beneficiary ACK lost"); };
+      await assert.rejects(quote(),/ACK lost/);
       const interrupted = readState();
       const original = interrupted.v1Drafts[ethers.id(key)].message;
       const messageId = original.messageId;
-      assert.ok(interrupted.v1Relay.incomingReceipts[messageId]);
-      assert.ok(interrupted.v1Relay.forwarded[messageId]);
-      assert.equal(interrupted.v1Relay.outgoingReceipts[messageId],undefined);
-
-      delete hooks.beforeVaspRelayForward;
-      hooks.afterVaspRelayReceive = () => { throw Error("Beneficiary ACK lost"); };
-      api = await createApi(apiArgs);
-      await assert.rejects(quote(),/ACK lost/);
-      const received = readState();
-      assert.ok(received.v1Relay.outgoingReceipts[messageId]);
-
-      delete hooks.afterVaspRelayReceive;
+      const beneficiaryAck = interrupted.v1VaspReceipts[messageId];
+      assert.ok(beneficiaryAck);
+      delete hooks.afterVaspReceive;
       api = await createApi(apiArgs);
       const {status,body:pkg} = await quote();
       assert.equal(status,402);
@@ -69,19 +60,16 @@ describe("Corporate 402 with intermediary VASP", function () {
       assert.equal(pkg.travelRulePayloadHash,"0x"+original.hash);
       assert.equal(pkg.ivmsPayload,undefined);
       const stored = readState();
-      const relay = stored.v1Relay;
-      assert.deepEqual(relay.forwarded[messageId],interrupted.v1Relay.forwarded[messageId]);
-      assert.deepEqual(relay.incomingReceipts[messageId],interrupted.v1Relay.incomingReceipts[messageId]);
-      assert.deepEqual(relay.outgoingReceipts[messageId],received.v1Relay.outgoingReceipts[messageId]);
-      for (const [keys,receipt] of [[relay.incomingKeys,relay.incomingReceipts[messageId]],
-        [relay.outgoingKeys,relay.outgoingReceipts[messageId]]]) {
-        assert.equal(createVaspPair({keys}).verifyAcknowledgement(receipt),true);
-        assert.equal(receipt.payload.hash,original.hash);
-      }
-      const forwarded = createVaspPair({keys:relay.outgoingKeys}).verifyEnvelope(relay.forwarded[messageId]).payload;
-      const identity = forwarded.ivms101.originator.originatorPerson[0].legalPerson;
+      assert.equal(stored.v1Relay,undefined);
+      assert.deepEqual(stored.v1VaspReceipts[messageId],beneficiaryAck);
+      const pair = createVaspPair({keys:stored.v1VaspKeys});
+      assert.equal(pair.verifyAcknowledgement(beneficiaryAck),true);
+      assert.equal(beneficiaryAck.payload.hash,original.hash);
+      const {payload} = pair.verifyEnvelope({...original.encryptedPayload,signature:original.signature});
+      assert.equal(payload.intermediaryVasp,undefined);
+      assert.equal(payload.ivms101.transferPath,undefined);
+      const identity = payload.ivms101.originator.originatorPerson[0].legalPerson;
       assert.equal(identity.name.nameIdentifier[0].legalPersonName,"Example Commerce Limited");
-      assert.equal(forwarded.ivms101.transferPath.transferPath[0].sequence,0);
 
       const token = await ethers.getContractAt("TestToken",deployment.token);
       const before = await token.balanceOf(company.address);
@@ -96,8 +84,22 @@ describe("Corporate 402 with intermediary VASP", function () {
       assert.equal((await verifySettlement(stored.v1Evidence[pkg.paymentId],deployment,ethers.provider)).proofVerifiedOnChain,true);
       const audit = await request("GET","/api/v1/audit/"+pkg.paymentId);
       assert.equal(audit.body.status,"SETTLED");
-      assert.equal(audit.body.intermediaryAcknowledgement.payloadHash,pkg.travelRulePayloadHash);
-      assert.ok(audit.body.acknowledgedAt);
+      assert.equal(audit.body.intermediaryAcknowledgement,undefined);
+      assert.equal(audit.body.acknowledgedAt,beneficiaryAck.payload.receivedAt);
+      assert.equal((await request("GET",resource+"&paymentId="+pkg.paymentId)).status,200);
+      const oldQuote = await request("GET",resource,null,"before-replacement");
+      assert.equal(oldQuote.status,402);
+      const replacement = (await request("GET","/api/v1/mandates?principalIndex=10")).body;
+      const replacementSignature = await signMandate(company,deployment.delegationRegistry,replacement.mandate);
+      const renewed = await request("POST","/api/v1/mandates",{
+        principalIndex, mandate:replacement.mandate, recipients:replacement.recipients, signature:replacementSignature
+      });
+      assert.equal(renewed.status,200);
+      assert.notEqual(renewed.body.mandateHash,pkg.mandateHash);
+      const rejected = await request("POST","/api/v1/settle",oldQuote.body);
+      assert.equal(rejected.status,422);
+      assert.equal(rejected.body.reason,"MandateAlreadyRevoked");
+      assert.equal((await request("GET",resource,null,"before-replacement")).status,403);
       assert.equal((await request("GET",resource+"&paymentId="+pkg.paymentId)).status,200);
     } finally {
       fs.rmSync(directory,{recursive:true,force:true});

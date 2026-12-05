@@ -1,5 +1,6 @@
 let challenge;
 let settled = false;
+let quoteExpired = false;
 const reportStatus = document.querySelector("#report-status");
 for (const mode of document.querySelectorAll('[name="payment-mode"]')) {
   mode.addEventListener("change", () => {
@@ -34,18 +35,30 @@ async function action(id) {
     key = sessionStorage.agentPayRequest = crypto.randomUUID();
     challenge = null;
     settled = false;
+    quoteExpired = false;
     reportStatus.textContent = "等待报价";
     quoteReference.hidden = true;
     return {status:"请获取新报价"};
   }
-  if (id === "authorize" || id === "revoke") {
+  const restricted = id === "authorize-restricted";
+  if (id === "authorize" || restricted || id === "revoke") {
+    const demo = await fetch("/api/v1/demo/mandates", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({principalIndex:Number(principal.value),action:id === "revoke" ? "revoke" : "authorize",restricted})
+    });
+    if (demo.status !== 404) {
+      const data = await demo.json();
+      if (demo.ok && id !== "revoke") await action("new");
+      return data;
+    }
     if (!window.ethereum) throw Error("请连接本地 Hardhat 网络上的委托人 Ethereum 钱包。");
-    const draft = await (await fetch("/api/v1/mandates?principalIndex="+principal.value)).json();
+    const profile = restricted ? "&profile=restricted" : "";
+    const draft = await (await fetch("/api/v1/mandates?principalIndex="+principal.value+profile)).json();
     const wallet = window.ethereum;
     const [from] = await wallet.request({method:"eth_requestAccounts"});
     if (BigInt(await wallet.request({method:"eth_chainId"})) !== BigInt(draft.domain.chainId) ||
         from.toLowerCase() !== draft.mandate.principal.toLowerCase()) throw Error("请切换至本地链和委托人账户 "+draft.mandate.principal);
-    const tx = id === "authorize" ? draft.approve : draft.revoke;
+    const tx = id === "revoke" ? draft.revoke : draft.approve;
     if (!tx) throw Error("当前没有登记授权");
     const hash = await wallet.request({method:"eth_sendTransaction",params:[{from,...tx}]});
     let receipt;
@@ -58,11 +71,13 @@ async function action(id) {
     });
     const typed = {domain:draft.domain,types:{EIP712Domain:domainTypes,...draft.types},primaryType:"DelegationMandate",message:draft.mandate};
     const signature = await wallet.request({method:"eth_signTypedData_v4",params:[from,JSON.stringify(typed)]});
-    return (await fetch("/api/v1/mandates",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({principalIndex:Number(principal.value),mandate:draft.mandate,recipients:draft.recipients,signature})})).json();
+    const registration = await fetch("/api/v1/mandates",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({principalIndex:Number(principal.value),mandate:draft.mandate,recipients:draft.recipients,signature})});
+    if (registration.ok) await action("new");
+    return registration.json();
   }
   if (id === "blocked" || id === "limit") {
-    const resource = id === "blocked" ? "research-report&recipientIndex=4" : "extended-report&amount=26";
+    const resource = id === "blocked" ? "research-report&recipientIndex=4&testBlockedRecipient=1" : "extended-report&amount=26";
     const quote = await fetch("/api/v1/resource?principalIndex="+principal.value+"&resource="+resource);
     const body = await quote.json();
     if (quote.status !== 402) throw Error(body.message || body.error);
@@ -71,12 +86,17 @@ async function action(id) {
   if (id === "issue") {
     const response = await fetch("/api/v1/resource?principalIndex="+principal.value,{headers:{"Idempotency-Key":key}});
     const body = await response.json();
+    if (response.status === 410 && !settled) {
+      quoteExpired = true;
+      reportStatus.textContent = "报价已过期 · 请开始另一笔购买";
+    }
     if (response.status !== 402 || !body.paymentId) throw Error(body.message || body.error);
     if (challenge?.paymentId !== body.paymentId) {
       settled = false;
       reportStatus.textContent = "已取得报价 · 2 pUSD";
     }
     challenge = body;
+    quoteExpired = false;
     quoteReference.textContent = "当前付款 ID · " + body.paymentId;
     quoteReference.hidden = false;
     return {status:body.status,paymentId:body.paymentId,travelRulePayloadHash:body.travelRulePayloadHash};
@@ -95,7 +115,9 @@ function syncActions() {
   principal.disabled = actionPending;
   document.querySelector("#pay").textContent = settled ? "重试原付款" : "确认付款";
   for (const button of actionButtons) {
-    button.disabled = actionPending || (!challenge && quoteActions.has(button.id)) || (button.id === "unlock" && !settled);
+    const expiredAction = quoteExpired && (button.id === "pay" || button.id === "invalid");
+    button.disabled = actionPending || expiredAction || (!challenge && quoteActions.has(button.id)) ||
+      (button.id === "unlock" && !settled);
   }
 }
 
@@ -120,6 +142,13 @@ for (const button of actionButtons) {
         if (audit?.submission?.transactionHash) reportStatus.textContent += " · 交易哈希 " + audit.submission.transactionHash;
       }
       if (button.id === "audit" && data.status === "SETTLED") settled = true;
+      if (button.id === "revoke" && data.status === "授权已撤销" && !settled) {
+        reportStatus.textContent = "授权已撤销 · 无法获取报价或结算";
+      }
+      if (data.reason === "InvoiceExpired" && !settled) {
+        quoteExpired = true;
+        reportStatus.textContent = "报价已过期 · 请开始另一笔购买";
+      }
       result.classList.toggle("error", Boolean(data.error));
       result.textContent = JSON.stringify(data, null, 2);
     } catch (error) {
@@ -130,7 +159,7 @@ for (const button of actionButtons) {
     } finally {
       actionPending = false;
       syncActions();
-      if (["test-transfer", "pay", "authorize", "revoke"].includes(button.id)) refresh();
+      if (["test-transfer", "pay", "authorize", "authorize-restricted", "revoke"].includes(button.id)) refresh();
     }
   });
 }

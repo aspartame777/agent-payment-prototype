@@ -28,7 +28,7 @@ async function post(service, url, data) {
 }
 
 describe("IVMS101.2023 institution interchange", function () {
-  it("transfers legal customers and an intermediary between separate VASP service instances", async function () {
+  it("transfers legal customer records between separate VASP service instances", async function () {
     const keys = createKeys();
     const originator = createVaspService({keys});
     const beneficiary = createVaspService({keys});
@@ -36,12 +36,11 @@ describe("IVMS101.2023 institution interchange", function () {
       originator:{originatorPerson:[company("Example Originator Limited","CUSTOMER001")],accountNumber:["ACCOUNT001"]},
       beneficiary:{beneficiaryPerson:[company("Example Beneficiary Limited","CUSTOMER002")],accountNumber:["ACCOUNT002"]},
       originatingVASP:company("Example Sending VASP","VASP001"),
-      beneficiaryVASP:company("Example Receiving VASP","VASP002"),
-      transferPath:{transferPath:[{sequence:0,intermediaryVASP:company("Example Intermediary VASP","VASP003")}]}
+      beneficiaryVASP:company("Example Receiving VASP","VASP002")
     };
     IVMS101_2023Schema.parse(standardMessage);
     const invalid = structuredClone(standardMessage);
-    invalid.transferPath.transferPath[0].sequence = 2;
+    invalid.originator.originatorPerson = "invalid";
     assert.equal(IVMS101_2023Schema.safeParse(invalid).success,false);
 
     const outbound = await post(originator,"/vasp-a/prepare",{ivms101:standardMessage});

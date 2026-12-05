@@ -68,17 +68,14 @@ transaction hash, evidence digest, and exact debit.
 ## IVMS101 and deployment validation
 
 `npm test -- test/ivms101-interop.test.js` exercises encrypted exchange between
-separate simulated service instances with two legal-person customers and an
-intermediary VASP. It verifies receipt signatures, duplicate delivery, decrypted
+separate simulated service instances with two legal-person customers. It verifies receipt signatures, duplicate delivery, decrypted
 field equality with the independent IVMS101 validator, and the matched digest.
 The corporate 402 checkout uses the synthetic entity Example Commerce Limited
 as the principal. Its local wallet signs the same bounded mandate as an
-individual principal. VASP A sends the encrypted message to the intermediary.
-The intermediary checks the signature and route, signs a receipt, and re-signs
-and encrypts the unchanged canonical payload for VASP B with separate leg
-keys. The service persists both signed acknowledgements and the second
-encrypted envelope under the original message ID. The existing two endpoint
-VASP attestations still bind the payment to the canonical payload hash.
+individual principal. VASP A sends the signed, encrypted message directly to VASP B.
+VASP B verifies the envelope and signs an acknowledgement. If its response is
+lost, retrying the original message returns the stored acknowledgement. Both
+VASP attestations bind the payment to the canonical payload hash.
 
 Start a fresh local deployment, then run `PRINCIPAL_INDEX=10 npm run authorize:v1`.
 Select the corporate principal in the demo and use the normal quotation,

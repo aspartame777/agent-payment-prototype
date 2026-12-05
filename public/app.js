@@ -89,8 +89,12 @@ function updateSelectedAddresses() {
   $("#recipient-address").textContent = recipient?.address || "—";
   const limits = state.overview?.principalPolicies?.[$("#principal-select").value];
   if (limits) {
-    $(".readonly-value").textContent = limits.perTransactionLimit == null ? "待签署授权" : Number(limits.perTransactionLimit) + " pUSD";
+    ($("#transaction-limit") || $(".readonly-value")).textContent = limits.perTransactionLimit == null ? "待签署授权" : Number(limits.perTransactionLimit) + " pUSD";
     $("#amount-input").max = limits.perTransactionLimit ?? 25;
+  }
+  const dailyLimit = $("#daily-limit");
+  if (dailyLimit) {
+    dailyLimit.textContent = limits?.dailyLimit == null ? "待签署授权" : Number(limits.dailyLimit) + " pUSD";
   }
   updatePrincipalAuthorization();
 }

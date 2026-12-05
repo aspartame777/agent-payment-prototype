@@ -52,9 +52,6 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
     seenMessageIds: state.seenMessageIds || []
   });
 
-  const relay = deployments.intermediaryVasp &&
-    require("./vasp-relay").createVaspRelay(stateStore, deployments.intermediaryVasp, hooks);
-
   const chainId = Number(deployments.chainId);
   const paymentAddress = deployments.agentPayPayment;
   const registryAddress = deployments.delegationRegistry;
@@ -82,19 +79,22 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
     const signer = ethers.verifyTypedData({name:"AgentPay",version:"1",chainId,verifyingContract:registryAddress},
       {DelegationMandate:require("./protocol-v1").TYPES.DelegationMandate}, mandate, signature);
     if (signer !== account.address) throw Error("Invalid principal signature");
-    if ((await registry.mandate(mandateHash))[0].principal === ethers.ZeroAddress)
+    const [existing, revoked] = await registry.mandate(mandateHash);
+    if (revoked) throw Object.assign(Error("This mandate has been revoked or replaced"), {status:409});
+    if (existing.principal === ethers.ZeroAddress)
       await (await registry.connect(agentWallet).registerMandate(mandate, recipients, signature)).wait();
-    const saved = {mandate, mandateHash, principalSignature:signature};
+    if (await registry.latestMandateHash(account.address) !== mandateHash)
+      throw Object.assign(Error("This mandate has been replaced"), {status:409});
+    const encoded = JSON.parse(JSON.stringify(mandate, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const saved = {mandate:encoded, mandateHash, principalSignature:signature};
     stateStore.update(state => { (state.v1Mandates ||= {})[principalIndex] = saved; });
     return mandateHash;
   }
 
   async function mandateFor(principalIndex) {
-    if (zk) {
-      const saved = state.v1Mandates?.[principalIndex];
-      if (!saved || !await registry.isMandateActive(saved.mandateHash)) throw Object.assign(Error("Active principal-signed mandate required"),{status:403});
-      return saved;
-    }
+    const saved = state.v1Mandates?.[principalIndex];
+    if (saved && await registry.isMandateActive(saved.mandateHash)) return saved;
+    if (zk) throw Object.assign(Error("Active principal-signed mandate required"),{status:403});
     const principalWallet = walletForIndex(provider, principalIndex);
     const principal = await principalWallet.getAddress();
     const agent = await agentWallet.getAddress();
@@ -102,27 +102,25 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
       .filter((account) => account.roles.includes("RECIPIENT"))
       .map((account) => account.address);
 
+    const latest = await registry.latestMandateHash(principal);
+    const [previous, revoked] = await registry.mandate(latest);
+    if (revoked) throw Object.assign(Error("Active principal-signed mandate required"),{status:403});
+    const now = (await provider.getBlock("latest")).timestamp;
     const mandate = makeMandate({
       principal,
       agent,
       token: deployments.token,
       perTransactionLimit: ethers.parseUnits("25", 6),
       dailyLimit: ethers.parseUnits("100", 6),
-      validFrom: Math.floor(Date.now() / 1000) - 60,
-      validUntil: Math.floor(Date.now() / 1000) + 3600,
-      nonce: 1,
+      validFrom: now - 60,
+      validUntil: now + 3600,
+      nonce: previous.nonce + 1n,
       recipients
     });
 
-    const mandateHash = hashMandate(mandate);
-    const existing = await registry.mandate(mandateHash);
     const signature = await signMandate(principalWallet, registryAddress, mandate);
-    if (existing[0].principal !== ethers.ZeroAddress) {
-      return { mandate, mandateHash, principalSignature: signature };
-    }
-    const sorted = require("./protocol-v1").sortAddresses(recipients);
-    await (await registry.connect(agentWallet).registerMandate(mandate, sorted, signature)).wait();
-    return { mandate, mandateHash, principalSignature: signature };
+    await acceptMandate(principalIndex, mandate, signature, recipients);
+    return state.v1Mandates[principalIndex];
   }
 
   async function issue({ principalIndex, recipientIndex, amount, resourceHash, invoiceNonce, requestKey }) {
@@ -130,7 +128,10 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
     let checkpoint = requestKey && state.v1Drafts?.[requestKey];
     if (checkpoint && checkpoint.fields !== fields)
       throw Object.assign(Error("Idempotency key belongs to another purchase"), {status:409});
-    if (checkpoint && (await provider.getBlock("latest")).timestamp >= checkpoint.expiresAt)
+    if (checkpoint?.message.payload.intermediaryVasp)
+      throw Object.assign(Error("Previous route retired. Start a new quote with a new purchase key."), {status:410});
+    const chainTime = (await provider.getBlock("latest")).timestamp;
+    if (checkpoint && chainTime >= checkpoint.expiresAt)
       throw Object.assign(Error("Original quote expired. Use a new purchase key."), {status:410});
     const authorization = checkpoint?.authorization || await mandateFor(principalIndex);
     const { mandate, mandateHash, principalSignature } = authorization;
@@ -142,7 +143,7 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
     const merchant = await merchantWallet.getAddress();
     const agent = await agentWallet.getAddress();
     const amountUnits = ethers.parseUnits(String(amount), 6);
-    const expiresAt = checkpoint?.expiresAt ?? Math.floor(Date.now() / 1000) + 300;
+    const expiresAt = checkpoint?.expiresAt ?? chainTime + 300;
     const invoiceId = checkpoint?.invoiceId || ethers.solidityPackedKeccak256(
       ["bytes32", "uint256"],
       [resourceHash, invoiceNonce]
@@ -185,10 +186,6 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
         Object.assign(ivmsPayload[role], parties[i].identity, {customerCommitment: parties[i].commitment});
       }
     }
-    if (checkpoint?.message.payload.intermediaryVasp)
-      ivmsPayload.intermediaryVasp = checkpoint.message.payload.intermediaryVasp;
-    else if (!checkpoint && relay && parties && parties[0].identity.entityType === "LEGAL_PERSON")
-      ivmsPayload.intermediaryVasp = deployments.intermediaryVasp;
     if (zk) {
       // A retried delivery must retain its original signed representation.
       ivmsPayload.ivms101 = checkpoint?.message.payload.ivms101 ??
@@ -197,24 +194,16 @@ async function createV1Payments({ deployments, provider, stateStore, observe, ho
     validateMandatory(ivmsPayload, Boolean(zk));
     const exchangeStart = performance.now();
     let message;
-    const route = ivmsPayload.intermediaryVasp ? relay : null;
-    if (requestKey || route) {
+    if (requestKey) {
       if (!checkpoint) {
-        checkpoint = {fields, authorization, invoiceId, expiresAt, paymentId, message:(route || vasp).prepare(ivmsPayload)};
-        if (requestKey) stateStore.update(state => { (state.v1Drafts ||= {})[requestKey] = checkpoint; });
+        checkpoint = {fields, authorization, invoiceId, expiresAt, paymentId, message:vasp.prepare(ivmsPayload)};
+        stateStore.update(state => { (state.v1Drafts ||= {})[requestKey] = checkpoint; });
       }
       message = checkpoint.message;
-      if (route) {
-        const delivery = await route.deliver(message, ivmsPayload);
-        message.acknowledgement = delivery.acknowledgement;
-        if (observe) observe({relayWireBytes: Buffer.byteLength(JSON.stringify(delivery.forwarded)) +
-          Buffer.byteLength(JSON.stringify(delivery.intermediaryAck))});
-      } else {
-        const acknowledgement = vasp.receive({...message.encryptedPayload, signature:message.signature});
-        await hooks.afterVaspReceive?.();
-        message.acknowledgement = acknowledgement;
-        vasp.verifyBinding(message, ivmsPayload);
-      }
+      const acknowledgement = vasp.receive({...message.encryptedPayload, signature:message.signature});
+      await hooks.afterVaspReceive?.();
+      message.acknowledgement = acknowledgement;
+      vasp.verifyBinding(message, ivmsPayload);
       stateStore.update(() => {});
     } else {
       message = await vasp.exchange(ivmsPayload);

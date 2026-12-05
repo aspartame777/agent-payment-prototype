@@ -30,7 +30,9 @@ describe("Proof-required fault evidence",function(){
     const registry = await ethers.getContractAt("DelegationRegistry",d.delegationRegistry,principal);
     const payment = await ethers.getContractAt("ProofRequiredPayment",d.agentPayPayment);
     const token = await ethers.getContractAt("TestToken",d.token,principal);
-    const {mandate,recipients} = principalRequest(d,1);
+    assert.deepEqual(principalRequest(d,1).recipients,
+      d.testAccounts.filter(account => account.roles.includes("RECIPIENT")).map(account => account.address));
+    const {mandate,recipients} = principalRequest(d,1,undefined,{restricted:true});
     const signature = await signMandate(principal,d.delegationRegistry,mandate);
     const registered = await call("POST","/api/v1/mandates",{principalIndex:1,mandate,recipients,signature});
     await (await token.approve(payment.target,100000000n)).wait();
@@ -46,7 +48,7 @@ describe("Proof-required fault evidence",function(){
         const budget = ()=>registry.dailySpent(registered.body.mandateHash,day);
         const spent = await budget();
         const route = scenario==="over-limit" ? url+"?resource=extended-report&amount=26" :
-          scenario==="blocked-recipient" ? url+"?resource=research-report&recipientIndex=4" : url;
+          scenario==="blocked-recipient" ? url+"?resource=research-report&recipientIndex=4&testBlockedRecipient=1" : url;
         let saved;
         if (recovered) {
           const hook = scenario==="lost-ack"?"afterVaspReceive":"afterComplianceProof";
@@ -69,6 +71,10 @@ describe("Proof-required fault evidence",function(){
           const start = performance.now();
           await (await registry.revokeMandate(pkg.mandateHash)).wait();
           assert.equal(await registry.isMandateActive(pkg.mandateHash),false);
+          const cached = await call("GET",route,null,scenario);
+          assert.equal(cached.code,403);
+          assert.equal(cached.body.error,"INACTIVE_MANDATE");
+          await assert.rejects(call("GET",route,null,"after-revocation"),/Active principal-signed mandate required/);
           revocationMs = performance.now()-start;
         }
         const submitted = structuredClone(pkg);

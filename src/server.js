@@ -6,6 +6,8 @@ const { ethers } = require("ethers");
 const { createPolicyEngine } = require("./policy");
 const { createPayments, localAgent } = require("./payments");
 const { createV1Payments } = require("./payments-v1");
+const { signMandate } = require("./protocol-v1");
+const { principalRequest } = require("./principal-request");
 const { AuditLog } = require("./audit");
 const { StateStore } = require("./state-store");
 const { TEST_ACCOUNT_DEFINITIONS } = require("./test-accounts");
@@ -36,7 +38,7 @@ function respond(response, status, body) {
   response.end(JSON.stringify(body, (_key, value) => (typeof value === "bigint" ? value.toString() : value)));
 }
 
-async function createApi({ provider, deployments, statePath, hooks }) {
+async function createApi({ provider, deployments, statePath, hooks, localDemoControls = false }) {
   const agent = provider.getSigner(2);
   const stateFile = deployments.deploymentId ? `prototype-${deployments.deploymentId}.json` : "prototype-state.json";
   const stateStore = new StateStore(statePath || path.join(__dirname, "..", "data", stateFile));
@@ -173,6 +175,15 @@ async function createApi({ provider, deployments, statePath, hooks }) {
     };
   }
 
+  async function draftMandate(index, restricted) {
+    const account = principals.find(entry => entry.index === index);
+    if (!account) throw Object.assign(Error("Select a configured principal"), {status:400});
+    const hash = await v1.registry.latestMandateHash(account.address);
+    if (hash === ethers.ZeroHash) return principalRequest(deployments, index, undefined, {restricted});
+    const [mandate] = await v1.registry.mandate(hash);
+    return principalRequest(deployments, index, {mandateHash:hash}, {restricted, previousNonce:mandate.nonce});
+  }
+
   async function handle(request, response) {
     if (request.method === "OPTIONS") {
       response.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type" });
@@ -198,7 +209,8 @@ async function createApi({ provider, deployments, statePath, hooks }) {
         const allowed = hash ? await Promise.all(recipients.map(r => v1.registry.recipientAllowed(hash,r.address))) : [];
         policies[account.index] = {
           recipients: recipients.filter((r,i) => allowed[i]).map(r => r.address),
-          perTransactionLimit: saved ? ethers.formatUnits(saved.mandate.perTransactionLimit,6) : null
+          perTransactionLimit: saved ? ethers.formatUnits(saved.mandate.perTransactionLimit,6) : null,
+          dailyLimit: saved ? ethers.formatUnits(saved.mandate.dailyLimit,6) : null
         };
       }
       return respond(response, 200, {
@@ -290,9 +302,39 @@ async function createApi({ provider, deployments, statePath, hooks }) {
         verificationKeys: entry?.message ? Object.fromEntries(["sender", "receiver"].map(role =>
           [role, createPublicKey(persistedState.vaspKeys[role]).export({ type: "spki", format: "pem" })])) : null });
     }
+    if (request.method === "POST" && url.pathname === "/api/v1/demo/mandates") {
+      if (!localDemoControls || !deployments.complianceVerifier)
+        return respond(response,404,{error:"LOCAL_DEMO_CONTROLS_DISABLED"});
+      const {host, origin} = request.headers;
+      if (request.socket?.remoteAddress !== "127.0.0.1" ||
+          !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host || "") ||
+          origin !== "http://" + host ||
+          request.headers["content-type"]?.split(";")[0] !== "application/json") {
+        return respond(response,403,{error:"LOCAL_DEMO_REQUEST_REQUIRED"});
+      }
+      const {principalIndex, action, restricted} = await readJson(request) || {};
+      const account = principals.find(entry => entry.index === principalIndex);
+      if (!account || !["authorize","revoke"].includes(action))
+        return respond(response,400,{error:"INVALID_DEMO_AUTHORIZATION_REQUEST"});
+
+      const signer = await provider.getSigner(account.address);
+      if (action === "revoke") {
+        const mandateHash = await v1.registry.latestMandateHash(account.address);
+        if (!await v1.registry.isMandateActive(mandateHash))
+          return respond(response,409,{error:"当前没有有效授权可撤销"});
+        const tx = await v1.registry.connect(signer).revokeMandate(mandateHash);
+        await tx.wait();
+        return respond(response,200,{transactionHash:tx.hash,status:"授权已撤销"});
+      }
+      const {mandate, recipients, approve} = await draftMandate(principalIndex, restricted === true);
+      const signature = await signMandate(signer, deployments.delegationRegistry, mandate);
+      await (await signer.sendTransaction(approve)).wait();
+      const mandateHash = await v1.acceptMandate(principalIndex, mandate, signature, recipients);
+      return respond(response,200,{mandateHash,status:"授权已登记"});
+    }
     if (v1 && request.method === "GET" && url.pathname === "/api/v1/mandates") {
       const index = Number(url.searchParams.get("principalIndex") || 1);
-      return respond(response,200,require("./principal-request").principalRequest(deployments,index,persistedState.v1Mandates?.[index]));
+      return respond(response,200,await draftMandate(index, url.searchParams.get("profile") === "restricted"));
     }
     if (v1 && request.method === "POST" && url.pathname === "/api/v1/mandates") {
       const {principalIndex, mandate, signature, recipients} = await readJson(request);
@@ -334,6 +376,12 @@ async function createApi({ provider, deployments, statePath, hooks }) {
       const cacheId = key && ethers.id(key);
       const previous = cacheId && persistedState.v1Challenges?.[cacheId];
       if (previous && previous.fields !== JSON.stringify(fields)) return respond(response,409,{error:"IDEMPOTENCY_CONFLICT"});
+      if (previous && !await v1.registry.isMandateActive(previous.package.mandateHash)) {
+        return respond(response,403,{error:"INACTIVE_MANDATE",message:"原报价对应的授权已失效，请重新签署授权并开始新的购买。"});
+      }
+      if (previous && (await provider.getBlock("latest")).timestamp >= Number(previous.package.intent.expiresAt)) {
+        return respond(response,410,{error:"QUOTE_EXPIRED",message:"付款报价已过期，请点击「开始另一笔购买」后获取新报价。"});
+      }
       let packageV1 = previous?.package;
       if (!packageV1) {
         packageV1 = await v1.issue({...fields, requestKey:deployments.complianceVerifier && (cacheId || ethers.hexlify(ethers.randomBytes(32))), invoiceNonce: BigInt(ethers.hexlify(ethers.randomBytes(16)))});
@@ -344,6 +392,10 @@ async function createApi({ provider, deployments, statePath, hooks }) {
             if (cacheId) (state.v1Challenges ||= {})[cacheId] = {fields:JSON.stringify(fields),package:stored};
           });
         }
+      }
+      if (url.searchParams.get("testBlockedRecipient") === "1" &&
+          await v1.registry.recipientAllowed(packageV1.mandateHash, packageV1.intent.payee)) {
+        return respond(response,409,{error:"请先签署受限测试授权，再测试白名单外收款人"});
       }
       packageV1 = {...packageV1};
       if (deployments.complianceVerifier) delete packageV1.ivmsPayload;
@@ -359,8 +411,8 @@ async function createApi({ provider, deployments, statePath, hooks }) {
       const receipt = await v1.receipt(paymentId);
       if (!draft && !quote && !receipt.settled) return respond(response,404,{error:"UNKNOWN_PAYMENT"});
       const messageId = quote?.messageId || draft?.message.messageId;
-      const relayAck = persistedState.v1Relay?.incomingReceipts[messageId];
-      const ack = persistedState.v1Relay?.outgoingReceipts[messageId] || persistedState.v1VaspReceipts?.[messageId];
+      // Older purchases stored the beneficiary's ACK under the former route.
+      const ack = persistedState.v1VaspReceipts?.[messageId] || persistedState.v1Relay?.outgoingReceipts?.[messageId];
       const mined = submission && await provider.getTransactionReceipt(submission.hash);
       const attempts = persistedState.v1SettlementAttempts?.[paymentId] || [];
       const lastAttempt = attempts.at(-1)?.status;
@@ -373,8 +425,6 @@ async function createApi({ provider, deployments, statePath, hooks }) {
         mandateHash:quote?.mandateHash || draft?.authorization.mandateHash || receipt.mandateHash,
         authorizationCheckedAt:draft?.message.payload.createdAt,
         messageId, acknowledgedAt:ack?.payload.receivedAt,
-        intermediaryAcknowledgement: relayAck && {vasp:relayAck.payload.by, receivedAt:relayAck.payload.receivedAt,
-          payloadHash:"0x"+relayAck.payload.hash},
         travelRulePayloadHash:quote?.travelRulePayloadHash || (draft && "0x"+draft.message.hash) || receipt.travelRulePayloadHash,
         quoted:Boolean(quote),
         submission:submission && {transactionHash:submission.hash, preparedAt:submission.preparedAt, broadcastAttemptedAt:submission.broadcastAttemptedAt,
@@ -511,7 +561,8 @@ async function createApi({ provider, deployments, statePath, hooks }) {
 async function start({hooks} = {}) {
   const deployments = JSON.parse(fs.readFileSync(deploymentPath, "utf8"));
   const provider = new ethers.JsonRpcProvider(RPC_URL, undefined, { cacheTimeout: -1 });
-  const handle = await createApi({ provider, deployments, statePath: process.env.STATE_PATH, hooks });
+  const handle = await createApi({ provider, deployments, statePath: process.env.STATE_PATH, hooks,
+    localDemoControls: process.env.ENABLE_LOCAL_DEMO_CONTROLS === "1" });
   http.createServer((request, response) => {
     handle(request, response).catch((error) => {
       console.error(error);

@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {Readable} = require("node:stream");
-const {ethers} = require("hardhat");
+const {ethers, network} = require("hardhat");
 const deploy = require("../scripts/deploy-v1");
 const {createApi} = require("../src/server");
 const {makeMandate, signMandate, hashPaymentIntent, messageIdHash} = require("../src/protocol-v1");
@@ -92,6 +92,17 @@ describe("Proof-required 402 payment", function () {
       const registry = await ethers.getContractAt("VaspRegistry",d.vaspRegistry);
       await (await registry.updateCustomerRoot(d.vaspA.vaspId,ethers.toBeHex(x[8],32))).wait();
       assert.equal((await call(api,"POST","/api/v1/settle",stale)).status,422);
+      await network.provider.send("evm_setNextBlockTimestamp",[Number(stale.intent.expiresAt)]);
+      await network.provider.send("evm_mine");
+      const expired = await call(api,"GET",url,null,"invoice-two");
+      assert.equal(expired.status,410);
+      assert.equal(expired.body.error,"QUOTE_EXPIRED");
+      const renewed = await call(api,"GET",url,null,"invoice-three");
+      assert.equal(renewed.status,402);
+      assert.equal(renewed.body.mandateHash,stale.mandateHash);
+      assert.notEqual(renewed.body.paymentId,stale.paymentId);
+      assert.equal(Number(renewed.body.intent.expiresAt),Number(stale.intent.expiresAt)+300);
+      assert.equal((await call(api,"POST","/api/v1/settle",renewed.body)).status,201);
       if (process.env.EXPORT_ZK_VECTOR) fs.writeFileSync(process.env.EXPORT_ZK_VECTOR,JSON.stringify({
         name:"valid-two-customer-membership",privateInputs:{opening:parties.map(p=>p.opening),
           sibling:parties.map(p=>p.sibling),direction:parties.map(p=>p.direction)},
