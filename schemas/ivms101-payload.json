@@ -15,54 +15,180 @@
     "agent"
   ],
   "properties": {
-    "schemaVersion": { "type": "integer", "const": 1 },
-    "profile": { "type": "string", "const": "IVMS101-MANDATORY" },
-    "originator": { "$ref": "#/$defs/party" },
-    "beneficiary": { "$ref": "#/$defs/party" },
-    "originatingVasp": { "$ref": "#/$defs/vasp" },
-    "beneficiaryVasp": { "$ref": "#/$defs/vasp" },
-    "transaction": { "$ref": "#/$defs/transaction" },
-    "agent": { "$ref": "#/$defs/agent" }
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "profile": {
+      "type": "string",
+      "const": "IVMS101-MANDATORY"
+    },
+    "originator": {
+      "$ref": "#/$defs/party"
+    },
+    "beneficiary": {
+      "$ref": "#/$defs/party"
+    },
+    "originatingVasp": {
+      "$ref": "#/$defs/vasp"
+    },
+    "beneficiaryVasp": {
+      "$ref": "#/$defs/vasp"
+    },
+    "transaction": {
+      "$ref": "#/$defs/transaction"
+    },
+    "agent": {
+      "$ref": "#/$defs/agent"
+    },
+    "ivms101": {
+      "type": "object",
+      "required": [
+        "originator",
+        "beneficiary",
+        "originatingVASP",
+        "beneficiaryVASP"
+      ]
+    },
+    "version": {
+      "const": 2
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "intermediaryVasp": {
+      "$ref": "#/$defs/vasp"
+    }
   },
   "$defs": {
     "party": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "accountRef", "address"],
+      "required": [
+        "name",
+        "accountRef",
+        "address"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "accountRef": { "type": "string", "minLength": 1 },
-        "address": { "$ref": "#/$defs/address" }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accountRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "address": {
+          "$ref": "#/$defs/address"
+        },
+        "countryOfResidence": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "nationalIdentification": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dateAndPlaceOfBirth": {
+          "type": "object",
+          "required": [
+            "dateOfBirth",
+            "placeOfBirth"
+          ],
+          "properties": {
+            "dateOfBirth": {
+              "type": "string",
+              "format": "date"
+            },
+            "placeOfBirth": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "customerCommitment": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "entityType": {
+          "const": "LEGAL_PERSON"
+        },
+        "countryOfRegistration": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "customerIdentification": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "vasp": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["vaspId", "vaspName"],
+      "required": [
+        "vaspId",
+        "vaspName"
+      ],
       "properties": {
-        "vaspId": { "$ref": "#/$defs/bytes32" },
-        "vaspName": { "type": "string", "minLength": 1 }
+        "vaspId": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "vaspName": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "transaction": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["transactionReference", "asset", "amount", "timestamp"],
+      "required": [
+        "transactionReference",
+        "asset",
+        "amount",
+        "timestamp"
+      ],
       "properties": {
-        "transactionReference": { "$ref": "#/$defs/bytes32" },
-        "asset": { "$ref": "#/$defs/address" },
-        "amount": { "type": "string", "pattern": "^[0-9]+$" },
-        "timestamp": { "type": "string", "format": "date-time" }
+        "transactionReference": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "asset": {
+          "$ref": "#/$defs/address"
+        },
+        "amount": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "agent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["agentId", "taskId", "mandateVersion"],
+      "required": [
+        "agentId",
+        "mandateVersion"
+      ],
       "properties": {
-        "agentId": { "$ref": "#/$defs/address" },
-        "taskId": { "type": "string", "minLength": 1 },
-        "mandateVersion": { "$ref": "#/$defs/bytes32" }
+        "agentId": {
+          "$ref": "#/$defs/address"
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mandateVersion": {
+          "$ref": "#/$defs/bytes32"
+        }
       }
     },
     "address": {
@@ -73,5 +199,64 @@
       "type": "string",
       "pattern": "^0x[0-9a-fA-F]{64}$"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "ivms101"
+        ]
+      },
+      "then": {
+        "properties": {
+          "originator": {
+            "required": [
+              "customerCommitment"
+            ],
+            "if": {
+              "required": [
+                "entityType"
+              ]
+            },
+            "then": {
+              "required": [
+                "countryOfRegistration",
+                "customerIdentification"
+              ]
+            },
+            "else": {
+              "required": [
+                "countryOfResidence",
+                "nationalIdentification",
+                "dateAndPlaceOfBirth"
+              ]
+            }
+          },
+          "beneficiary": {
+            "required": [
+              "customerCommitment"
+            ],
+            "if": {
+              "required": [
+                "entityType"
+              ]
+            },
+            "then": {
+              "required": [
+                "countryOfRegistration",
+                "customerIdentification"
+              ]
+            },
+            "else": {
+              "required": [
+                "countryOfResidence",
+                "nationalIdentification",
+                "dateAndPlaceOfBirth"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -31,6 +31,10 @@ if curl -fsS -X POST http://127.0.0.1:8545 \
   exit 1
 fi
 
+if [[ ! -f zk-artifacts/payment.zkey || ! -f zk-artifacts/compliance.wasm ]]; then
+  bash scripts/setup-zk.sh
+fi
+
 CHAIN_LOG="$PROJECT_DIR/.local-chain.log"
 API_LOG="$PROJECT_DIR/.local-api.log"
 CHAIN_PID=""
@@ -59,7 +63,7 @@ if [[ "$CHAIN_READY" != "1" ]]; then
 fi
 
 "$HARDHAT" run "$PROJECT_DIR/scripts/deploy-v1.js" --network localhost
-node "$PROJECT_DIR/src/server.js" >"$API_LOG" 2>&1 &
+ENABLE_LOCAL_DEMO_CONTROLS=1 node "$PROJECT_DIR/src/server.js" >"$API_LOG" 2>&1 &
 API_PID=$!
 API_READY=0
 for _ in $(seq 1 30); do
@@ -74,8 +78,10 @@ if [[ "$API_READY" != "1" ]]; then
   exit 1
 fi
 
+AUTHORIZE_ALL_PRINCIPALS=1 npm run authorize:v1
+
 echo
 echo "Local chain and payment API are ready. Keep this terminal open."
-echo "In another terminal run: cd \"$PROJECT_DIR\" && ./scripts/smoke-test.sh"
+echo "Open http://127.0.0.1:3000 to try a payment."
 echo "Press Control-C here to stop the demo."
 wait "$API_PID"

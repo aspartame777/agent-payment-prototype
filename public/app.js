@@ -1,9 +1,11 @@
+const proofDashboard = document.body.classList.contains("compliance-dashboard");
 const state = { overview: null, accounts: [], payments: [], selectedBlock: null, requestPending: false, refreshTimer: null, idempotencyKey: null, requestFingerprint: null };
 const $ = (selector) => document.querySelector(selector);
 const short = (value, left = 10, right = 8) => value ? `${value.slice(0, left)}…${value.slice(-right)}` : "—";
 const fmtTime = (timestamp) => timestamp ? new Date(timestamp * 1000).toLocaleString("zh-HK", { hour12: false }) : "—";
 
 async function api(path, options = {}) {
+  if (proofDashboard) path = path.replace(/^\/api\/(blocks|transactions)/, "/api/v1/$1").replace(/^\/audit\//, "/api/v1/audit/");
   const response = await fetch(path, { headers: { "content-type": "application/json" }, ...options });
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.message || data.error || `HTTP ${response.status}`), { status: response.status, data });
@@ -44,7 +46,7 @@ function renderAccounts(accounts) {
   state.accounts = accounts;
   const principalSelect = $("#principal-select");
   const recipientSelect = $("#recipient-select");
-  const previousPrincipal = principalSelect.value;
+  const previousPrincipal = principalSelect.value || (proofDashboard ? sessionStorage.agentPayPrincipal : "");
   const previousRecipient = recipientSelect.value;
   const principals = accounts.filter((account) => account.roles.includes("PRINCIPAL"));
   const recipients = accounts.filter((account) => account.roles.includes("RECIPIENT"));
@@ -76,7 +78,7 @@ function updateSelectedAddresses() {
   const policy = state.overview?.principalPolicies?.[$("#principal-select").value];
   const allowed = new Set((policy?.recipients || []).map((address) => address.toLowerCase()));
   const recipients = state.accounts.filter((account) =>
-    account.roles.includes("RECIPIENT") && (!allowed.size || allowed.has(account.address.toLowerCase()))
+    account.roles.includes("RECIPIENT") && ((!proofDashboard && !allowed.size) || allowed.has(account.address.toLowerCase()))
   );
   recipientSelect.innerHTML = recipients.map((account) => `<option value="${account.index}">${escapeHtml(account.name)} · ${short(account.address, 8, 6)}</option>`).join("");
   recipientSelect.value = recipients.some((account) => String(account.index) === previousRecipient)
@@ -86,12 +88,19 @@ function updateSelectedAddresses() {
   $("#principal-address").textContent = principal?.address || "—";
   $("#recipient-address").textContent = recipient?.address || "—";
   const limits = state.overview?.principalPolicies?.[$("#principal-select").value];
-  if (limits) $(".readonly-value").textContent = `${limits.perTransactionLimit} pUSD`;
+  if (limits) {
+    ($("#transaction-limit") || $(".readonly-value")).textContent = limits.perTransactionLimit == null ? "待签署授权" : Number(limits.perTransactionLimit) + " pUSD";
+    $("#amount-input").max = limits.perTransactionLimit ?? 25;
+  }
+  const dailyLimit = $("#daily-limit");
+  if (dailyLimit) {
+    dailyLimit.textContent = limits?.dailyLimit == null ? "待签署授权" : Number(limits.dailyLimit) + " pUSD";
+  }
   updatePrincipalAuthorization();
 }
 
 function formFingerprint() {
-  return JSON.stringify({ amount: Number($("#amount-input").value), principalIndex: Number($("#principal-select").value),
+  return JSON.stringify({ amount: $("#amount-input").valueAsNumber, principalIndex: Number($("#principal-select").value),
     recipientIndex: Number($("#recipient-select").value) });
 }
 
@@ -100,7 +109,7 @@ function updatePrincipalAuthorization() {
   const authorization = state.overview?.authorizations?.[principalIndex];
   const auth = $("#authorization-badge");
   const active = Boolean(authorization?.active);
-  auth.textContent = active ? "该委托人授权有效" : "该委托人授权已撤销或过期";
+  auth.textContent = active ? "该委托人授权有效" : "待授权、已撤销或已过期";
   auth.classList.toggle("inactive", !active);
   const pendingKey = sessionStorage.getItem("payment:" + formFingerprint());
   $("#submit-button").disabled = state.requestPending || (!active && !pendingKey);
@@ -145,11 +154,11 @@ function renderBlocks(items) {
 
 async function refresh() {
   try {
-    const [overview, payments, blocks] = await Promise.all([
+    const [overview, payments, blocks] = proofDashboard ? await Promise.all([api("/api/v1/dashboard"), null, api("/api/blocks?limit=10")]) : await Promise.all([
       api("/api/overview"), api("/api/payments?limit=30"), api("/api/blocks?limit=10")
     ]);
     renderOverview(overview);
-    renderPayments(payments.payments);
+    renderPayments(overview.payments || payments.payments);
     renderBlocks(blocks.blocks);
     $("#last-updated").textContent = `更新于 ${new Date().toLocaleTimeString("zh-HK", { hour12: false })}`;
   } catch (error) {
@@ -218,7 +227,7 @@ async function inspectPayment(paymentId) {
     ["收款人", payment.recipient], ["金额", `${payment.amount} pUSD`, true],
     ["Travel Rule 哈希", payment.travelRuleHash], ["授权 ID 哈希", payment.authorizationIdHash],
     ["区块高度", payment.blockNumber], ["交易哈希", payment.transactionHash],
-    ["审计状态", audit.events.map((event) => event.type).join(" → ") || "当前服务未保存此支付的审计事件"]
+    ["审计状态", audit.status || audit.events?.map((event) => event.type).join(" → ") || "当前服务未保存此支付的审计事件"]
   ]);
 }
 
@@ -229,9 +238,23 @@ function setToast(message) {
   setTimeout(() => toast.classList.remove("visible"), 2400);
 }
 
+async function submitSignedPayment(fields, key) {
+  const query = new URLSearchParams({...fields, resource:"sandbox-transfer"});
+  const quote = await fetch("/api/v1/resource?" + query, {headers:{"Idempotency-Key":key}});
+  const challenge = await quote.json();
+  if (quote.status !== 402 || !challenge.paymentId) {
+    throw Object.assign(Error(challenge.message || challenge.error || "报价失败"), {status:quote.status});
+  }
+  const settled = await api("/api/v1/settle", {method:"POST", body:JSON.stringify(challenge)});
+  if (!settled.receipt?.settled) return settled;
+  const audit = await api("/api/v1/audit/" + challenge.paymentId);
+  return {...settled.receipt, status:"CONFIRMED", transactionHash:audit.submission.transactionHash,
+    travelRuleHash:audit.travelRulePayloadHash, messageId:audit.messageId};
+}
+
 $("#payment-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const amount = Number($("#amount-input").value);
+  const amount = $("#amount-input").valueAsNumber;
   const button = $("#submit-button");
   const message = $("#form-message");
   const resultPanel = $("#payment-result");
@@ -253,7 +276,7 @@ $("#payment-form").addEventListener("submit", async (event) => {
   resultPanel.hidden = true;
   resultPanel.classList.remove("error");
   try {
-    const result = await api("/payments", {
+    const result = proofDashboard ? await submitSignedPayment(requestBody, state.idempotencyKey) : await api("/payments", {
       method: "POST",
       headers: { "Idempotency-Key": state.idempotencyKey },
       body: JSON.stringify(requestBody)

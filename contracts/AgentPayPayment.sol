@@ -122,6 +122,7 @@ contract AgentPayPayment is IAgentPayPayment {
         if (input.attestationA.attestation.vaspId == input.attestationB.attestation.vaspId)
             revert VaspAttestationInvalid(input.attestationA.attestation.vaspId);
 
+        _verifyCompliance(input, intentHash, paymentId);
         bytes32 complianceProofHash = input.complianceProof.length == 0
             ? bytes32(0)
             : keccak256(input.complianceProof);
@@ -159,6 +160,12 @@ contract AgentPayPayment is IAgentPayPayment {
             record.complianceProofHash
         );
     }
+
+    function _verifyCompliance(
+        AgentPayTypes.SettlementInput calldata,
+        bytes32,
+        bytes32
+    ) internal virtual {}
 
     function _checkAttestation(
         AgentPayTypes.SignedVaspAttestation calldata signed,

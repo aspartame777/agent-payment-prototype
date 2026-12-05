@@ -172,6 +172,41 @@ describe("AgentPay protocol v1 contracts", function () {
     assert.equal(record.travelRulePayloadHash, travelRulePayloadHash);
   });
 
+  it("replaces the active mandate and preserves the principal's daily budget", async function () {
+    const [owner, principal, agent, recipient] = await ethers.getSigners();
+    const registry = await (await ethers.getContractFactory("DelegationRegistry")).deploy();
+    await (await registry.setPaymentContract(owner.address)).wait();
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const recipients = [recipient.address];
+    const draft = nonce => makeMandate({
+      principal:principal.address, agent:agent.address, token:owner.address,
+      perTransactionLimit:25, dailyLimit:30, validFrom:now-60, validUntil:now+3600,
+      nonce, recipients
+    });
+    const register = async mandate =>
+      registry.registerMandate(mandate, recipients, await signMandate(principal, registry.target, mandate));
+    const original = draft(2);
+    const replacement = draft(3);
+    const originalHash = hashMandate(original);
+    const replacementHash = hashMandate(replacement);
+    const consume = (hash, amount, label) => registry.consume(hash, agent.address, recipient.address, amount, ethers.id(label));
+
+    await (await register(original)).wait();
+    await (await consume(originalHash, 25, "before-replacement")).wait();
+    await (await register(replacement)).wait();
+    assert.equal(await registry.latestMandateHash(principal.address),replacementHash);
+    assert.equal(await registry.isMandateActive(originalHash),false);
+    assert.equal(await registry.isMandateActive(replacementHash),true);
+    await assert.rejects(consume(originalHash, 1, "old-mandate"), /MandateAlreadyRevoked/);
+    await assert.rejects(consume(replacementHash, 6, "over-remaining-budget"), /DailyLimitExceeded/);
+    await (await consume(replacementHash, 5, "remaining-budget")).wait();
+    assert.equal(await registry.dailySpent(replacementHash, await registry.dayOf(now)),30n);
+
+    await (await registry.connect(principal).revokeMandate(replacementHash)).wait();
+    await assert.rejects(register(draft(1)), /StaleMandateNonce/);
+    assert.equal(await registry.isMandateActive(replacementHash),false);
+  });
+
   it("rejects a tampered VASP attestation before transferring", async function () {
     const f = await fixture();
     const recipientWallet = walletForIndex(ethers.provider, 3);

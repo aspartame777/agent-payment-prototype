@@ -15,8 +15,9 @@ contract DelegationRegistry is IDelegationRegistry {
 
     mapping(bytes32 => AgentPayTypes.DelegationMandate) private _mandates;
     mapping(bytes32 => bool) private _revoked;
+    mapping(address => bytes32) public latestMandateHash;
     mapping(bytes32 => mapping(address => bool)) private _recipients;
-    mapping(bytes32 => mapping(uint256 => uint256)) private _dailySpent;
+    mapping(address => mapping(address => mapping(uint256 => uint256))) private _dailySpent;
     mapping(bytes32 => mapping(bytes32 => bool)) private _usedNonces;
 
     event BudgetConsumed(
@@ -93,7 +94,18 @@ contract DelegationRegistry is IDelegationRegistry {
         if (keccak256(abi.encodePacked(recipients)) != value.allowlistHash)
             revert InvalidAllowlistEncoding();
 
+        bytes32 previousHash = latestMandateHash[value.principal];
+        if (previousHash != bytes32(0)) {
+            uint64 previousNonce = _mandates[previousHash].nonce;
+            if (value.nonce <= previousNonce) revert StaleMandateNonce(value.nonce, previousNonce);
+            if (!_revoked[previousHash]) {
+                _revoked[previousHash] = true;
+                emit MandateRevoked(previousHash, value.principal, previousNonce);
+            }
+        }
+
         _mandates[mandateHash] = value;
+        latestMandateHash[value.principal] = mandateHash;
         emit MandateRegistered(mandateHash, value.principal, value.agent, value.nonce);
     }
 
@@ -127,12 +139,12 @@ contract DelegationRegistry is IDelegationRegistry {
             revert PaymentNonceUsed(mandateHash, paymentNonce);
 
         uint256 day = dayOf(block.timestamp);
-        uint256 spent = _dailySpent[mandateHash][day];
+        uint256 spent = _dailySpent[value.principal][value.token][day];
         if (spent + amount > value.dailyLimit)
             revert DailyLimitExceeded(value.dailyLimit, spent, amount);
 
         _usedNonces[mandateHash][paymentNonce] = true;
-        _dailySpent[mandateHash][day] = spent + amount;
+        _dailySpent[value.principal][value.token][day] = spent + amount;
         emit BudgetConsumed(mandateHash, agent, recipient, amount, paymentNonce, day);
     }
 
@@ -160,7 +172,8 @@ contract DelegationRegistry is IDelegationRegistry {
     }
 
     function dailySpent(bytes32 mandateHash, uint256 day) external view returns (uint256) {
-        return _dailySpent[mandateHash][day];
+        AgentPayTypes.DelegationMandate storage value = _mandates[mandateHash];
+        return _dailySpent[value.principal][value.token][day];
     }
 
     function dayOf(uint256 timestamp) public pure returns (uint256) {

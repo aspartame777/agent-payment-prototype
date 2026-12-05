@@ -7,3 +7,4 @@ deployments.json
 data/
 .DS_Store
 .local-*.log
+reports/runs/

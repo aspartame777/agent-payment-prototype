@@ -173,3 +173,26 @@ tbody tr:hover { background: #f8faf9; }
   .form-footer p { max-width: none; }
   .primary-button { justify-content: space-between; width: 100%; }
 }
+
+.compliance-dashboard .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.compliance-dashboard .demo-button {
+  min-height: 37px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--teal-dark);
+  font-size: 12px;
+}
+.compliance-dashboard .demo-button:hover:not(:disabled) { background: var(--teal-soft); }
+.compliance-dashboard button:disabled { cursor: default; opacity: .55; }
+.compliance-dashboard .demo-tests { margin-top: 16px; color: var(--muted); font-size: 12px; }
+.compliance-dashboard .demo-tests summary { cursor: pointer; }
+.compliance-dashboard .payment-result { white-space: pre-wrap; max-height: 26rem; overflow: auto; margin-bottom: 0; }
+.compliance-dashboard #quote-reference { margin-top: 12px !important; }
+.compliance-dashboard .address-value { overflow-wrap: anywhere; }
+
+.payment-modes { display:flex; flex-wrap:wrap; gap:16px; margin:15px 0; padding:9px 12px; border:1px solid var(--line); border-radius:5px; }
+.payment-modes label, .payment-modes legend { color:var(--teal-dark); font-size:13px; }
+.payment-modes input { accent-color:var(--teal); }
+#custom-output:has(#payment-result:not([hidden])) #custom-empty { display:none; }
