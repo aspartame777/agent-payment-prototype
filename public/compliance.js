@@ -9,7 +9,7 @@ for (const mode of document.querySelectorAll('[name="payment-mode"]')) {
     document.querySelector("#report-flow").hidden = !report;
     document.querySelector("#custom-output").hidden = report;
     document.querySelector("#report-output").hidden = !report;
-    document.querySelector("#result-heading").textContent = (report ? "API 报告购买" : "自定义测试支付") + " · 结果与审计";
+    document.querySelector("#result-heading").textContent = (report ? "API Report Purchase" : "Custom Test Payment") + " · Result and Audit";
   });
 }
 let key = sessionStorage.agentPayRequest || (sessionStorage.agentPayRequest = crypto.randomUUID());
@@ -29,16 +29,16 @@ async function action(id) {
     link.download="agentpay-"+challenge.paymentId+".json";
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
-    return {paymentId:challenge.paymentId,status:"已导出公开凭据"};
+    return {paymentId:challenge.paymentId,status:"Public credential exported"};
   }
   if (id === "new") {
     key = sessionStorage.agentPayRequest = crypto.randomUUID();
     challenge = null;
     settled = false;
     quoteExpired = false;
-    reportStatus.textContent = "等待报价";
+    reportStatus.textContent = "Waiting for quote";
     quoteReference.hidden = true;
-    return {status:"请获取新报价"};
+    return {status:"Request a new quote"};
   }
   const restricted = id === "authorize-restricted";
   if (id === "authorize" || restricted || id === "revoke") {
@@ -51,21 +51,21 @@ async function action(id) {
       if (demo.ok && id !== "revoke") await action("new");
       return data;
     }
-    if (!window.ethereum) throw Error("请连接本地 Hardhat 网络上的委托人 Ethereum 钱包。");
+    if (!window.ethereum) throw Error("Connect the principal's Ethereum wallet to the local Hardhat network.");
     const profile = restricted ? "&profile=restricted" : "";
     const draft = await (await fetch("/api/v1/mandates?principalIndex="+principal.value+profile)).json();
     const wallet = window.ethereum;
     const [from] = await wallet.request({method:"eth_requestAccounts"});
     if (BigInt(await wallet.request({method:"eth_chainId"})) !== BigInt(draft.domain.chainId) ||
-        from.toLowerCase() !== draft.mandate.principal.toLowerCase()) throw Error("请切换至本地链和委托人账户 "+draft.mandate.principal);
+        from.toLowerCase() !== draft.mandate.principal.toLowerCase()) throw Error("Switch to the local chain and principal account "+draft.mandate.principal);
     const tx = id === "revoke" ? draft.revoke : draft.approve;
-    if (!tx) throw Error("当前没有登记授权");
+    if (!tx) throw Error("No registered mandate is available");
     const hash = await wallet.request({method:"eth_sendTransaction",params:[{from,...tx}]});
     let receipt;
     while (!(receipt = await wallet.request({method:"eth_getTransactionReceipt",params:[hash]})))
       await new Promise(resolve=>setTimeout(resolve,500));
-    if (BigInt(receipt.status) !== 1n) throw Error("委托人交易失败");
-    if (id === "revoke") return {transactionHash:hash,status:"授权已撤销"};
+    if (BigInt(receipt.status) !== 1n) throw Error("Principal transaction failed");
+    if (id === "revoke") return {transactionHash:hash,status:"Mandate revoked"};
     const domainTypes = ["name:string","version:string","chainId:uint256","verifyingContract:address"].map(field=>{
       const [name,type]=field.split(":"); return {name,type};
     });
@@ -88,16 +88,16 @@ async function action(id) {
     const body = await response.json();
     if (response.status === 410 && !settled) {
       quoteExpired = true;
-      reportStatus.textContent = "报价已过期 · 请开始另一笔购买";
+      reportStatus.textContent = "Quote expired · Start another purchase";
     }
     if (response.status !== 402 || !body.paymentId) throw Error(body.message || body.error);
     if (challenge?.paymentId !== body.paymentId) {
       settled = false;
-      reportStatus.textContent = "已取得报价 · 2 pUSD";
+      reportStatus.textContent = "Quote received · 2 pUSD";
     }
     challenge = body;
     quoteExpired = false;
-    quoteReference.textContent = "当前付款 ID · " + body.paymentId;
+    quoteReference.textContent = "Current payment ID · " + body.paymentId;
     quoteReference.hidden = false;
     return {status:body.status,paymentId:body.paymentId,travelRulePayloadHash:body.travelRulePayloadHash};
   }
@@ -113,7 +113,7 @@ async function action(id) {
 }
 function syncActions() {
   principal.disabled = actionPending;
-  document.querySelector("#pay").textContent = settled ? "重试原付款" : "确认付款";
+  document.querySelector("#pay").textContent = settled ? "Retry original payment" : "Confirm payment";
   for (const button of actionButtons) {
     const expiredAction = quoteExpired && (button.id === "pay" || button.id === "invalid");
     button.disabled = actionPending || expiredAction || (!challenge && quoteActions.has(button.id)) ||
@@ -137,24 +137,24 @@ for (const button of actionButtons) {
       const data = await action(button.id);
       if (button.id === "pay" && data.receipt?.settled) {
         settled = true;
-        reportStatus.textContent = "已结算 · 2 pUSD";
+        reportStatus.textContent = "Settled · 2 pUSD";
         const audit = await action("audit").catch(() => null);
-        if (audit?.submission?.transactionHash) reportStatus.textContent += " · 交易哈希 " + audit.submission.transactionHash;
+        if (audit?.submission?.transactionHash) reportStatus.textContent += " · Transaction hash " + audit.submission.transactionHash;
       }
       if (button.id === "audit" && data.status === "SETTLED") settled = true;
-      if (button.id === "revoke" && data.status === "授权已撤销" && !settled) {
-        reportStatus.textContent = "授权已撤销 · 无法获取报价或结算";
+      if (button.id === "revoke" && data.status === "Mandate revoked" && !settled) {
+        reportStatus.textContent = "Mandate revoked · Cannot request a quote or settle";
       }
       if (data.reason === "InvoiceExpired" && !settled) {
         quoteExpired = true;
-        reportStatus.textContent = "报价已过期 · 请开始另一笔购买";
+        reportStatus.textContent = "Quote expired · Start another purchase";
       }
       result.classList.toggle("error", Boolean(data.error));
       result.textContent = JSON.stringify(data, null, 2);
     } catch (error) {
       result.classList.add("error");
       result.textContent = error instanceof TypeError && button.id === "pay"
-        ? "REVIEW · 连接中断。恢复连接后使用原报价重试，核对链上回执。"
+        ? "REVIEW · Connection interrupted. Reconnect and retry the original quote, then reconcile the on-chain receipt."
         : error.message;
     } finally {
       actionPending = false;

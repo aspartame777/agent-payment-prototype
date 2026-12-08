@@ -17,7 +17,7 @@ The HTTP challenge follows [the JSON Schema](../schemas/zk-challenge.json). Conv
 | 10, 11 | Current registry epochs, unsigned 64-bit |
 | 12 | Poseidon(1, paymentIdHigh, paymentIdLow) |
 
-The handoff draft encoded each 256-bit hash in a single BN254 scalar. Two limbs preserve all 256 bits for any Keccak output. The payment identifier is already public. Deriving its nullifier directly gives the same value across proof randomness, credential rotation and restarts. This changes the handoff's 11-input verifier ABI and secret-based nullifier. Both changes are specific to the proof-required profile.
+The earlier protocol draft encoded each 256-bit hash in a single BN254 scalar. Two limbs preserve all 256 bits for any Keccak output. The payment identifier is already public. Deriving its nullifier directly gives the same value across proof randomness, credential rotation and restarts. This changes the earlier 11-input verifier ABI and secret-based nullifier. Both changes are specific to the proof-required profile.
 
 The depth-four Poseidon Merkle tree has 16 leaves with unused slots set to zero. Each customer leaf is Poseidon(customerIdHash, nameHash, documentHash, countryCode, accountRefHash, salt). Index direction 0 places the current node on the left. Text fields are UTF-8 Keccak-256 reduced modulo the BN254 scalar field. The demo customer ID is the literal prefix `customer:` followed by the checksum wallet address. National document IDs are synthetic, HK has numeric code 344, and each enrollment uses an independent random 31-byte salt.
 

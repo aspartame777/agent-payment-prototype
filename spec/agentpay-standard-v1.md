@@ -1,22 +1,19 @@
 # AgentPay Compliance Profile v1
 
-The deployed proof-required profile, public inputs, retry rules and current trust assumptions are specified in [the ZK profile](../docs/zk-proof-format-v1.md). The sections below describe the original v1 baseline.
+The deployed proof-required profile, public inputs, retry rules, and current trust assumptions are specified in [the ZK proof format](../docs/zk-proof-format-v1.md). This document is the open-format draft for third-party compliance tools and verifiers. It combines the AgentPay mandate, 402 PaymentIntent, Travel Rule evidence, and payment receipt into a public format that can be verified independently.
 
+## Goals
 
-本文档是开放标准草案，供第三方合规工具和 verifier 使用。它把 AgentPay 的 mandate、402 PaymentIntent、Travel Rule evidence 和 receipt 组合成可独立验证的公开格式。
+A third party can verify the following without trusting the local API:
 
-## 目标
+- Principal mandate signature.
+- Merchant PaymentIntent signature.
+- VASP A/B attestations.
+- Travel Rule payload hash.
+- Binding among payment ID, invoice ID, and transaction reference.
+- The `PaymentSettled` event and on-chain receipt.
 
-第三方不依赖本地 API，也能验证：
-
-- Principal mandate 签名。
-- Merchant PaymentIntent 签名。
-- VASP A/B attestation。
-- Travel Rule payload hash。
-- paymentId、invoiceId 和 transactionReference 绑定。
-- 链上 `PaymentSettled` 事件。
-
-## 文档对象
+## Objects
 
 ```text
 DelegationMandate
@@ -28,16 +25,16 @@ SettlementInput
 Ivms101Payload
 ```
 
-每个对象都有 JSON Schema，位于 `schemas/`。
+JSON Schemas for these objects are in `schemas/`.
 
-## 规范版本
+## Profile Version
 
 ```text
 profile = "agentpay-v1"
 schemaVersion = 1
 ```
 
-## 对象关系
+## Object Relationships
 
 ```text
 DelegationMandate
@@ -49,7 +46,7 @@ PaymentIntent
 
 Ivms101Payload
     -> canonical JSON
-    -> sha256
+    -> SHA-256
     -> travelRulePayloadHash
 
 paymentId
@@ -68,22 +65,22 @@ PaymentReceipt
 
 ## Canonicalization
 
-使用以下规则：
+Use the following rules:
 
-1. 对象 key 按 UTF-8 字典序排序。
-2. 数组顺序保持不变。
-3. 数字使用十进制字符串。
-4. 字符串使用 NFC 归一化。
-5. 禁止重复 key、NaN 和 undefined。
+1. Sort object keys in UTF-8 lexicographic order.
+2. Preserve array order.
+3. Encode numbers as decimal strings.
+4. Normalize strings with NFC.
+5. Reject duplicate keys, NaN, and undefined values.
 
-规范实现位于 `src/ivms101/canonicalize.js`。
+The reference implementation is in `src/ivms101/canonicalize.js`.
 
-## 字段映射
+## Field Mapping
 
-### DelegationMandate 与 AP2/x402
+### DelegationMandate and AP2/x402
 
-| AgentPay 字段 | 外部概念 |
-|---|---|
+| AgentPay field | External concept |
+| --- | --- |
 | principal | AP2 principal |
 | agent | delegated agent |
 | perTransactionLimit | AP2 spending limit |
@@ -93,11 +90,11 @@ PaymentReceipt
 | nonce | AP2 mandate version |
 | paymentRailHash | `agentpay-402-v1` |
 
-### PaymentIntent 与 x402
+### PaymentIntent and x402
 
-| AgentPay 字段 | x402 概念 |
-|---|---|
-| invoiceId | payment request id |
+| AgentPay field | x402 concept |
+| --- | --- |
+| invoiceId | payment request ID |
 | merchant | merchant identity |
 | payee | recipient address |
 | amount | x402 amount |
@@ -105,10 +102,10 @@ PaymentReceipt
 | travelRulePayloadHash | Travel Rule evidence |
 | travelRuleProfileHash | IVMS101 profile |
 
-### Ivms101Payload 与 IVMS101
+### Ivms101Payload and IVMS101
 
-| AgentPay 字段 | IVMS101 概念 |
-|---|---|
+| AgentPay field | IVMS101 concept |
+| --- | --- |
 | originator | originator person/account |
 | beneficiary | beneficiary person/account |
 | originatingVasp | originating VASP |
@@ -117,39 +114,39 @@ PaymentReceipt
 | transaction.asset | asset |
 | transaction.amount | amount |
 | agent.agentId | supplementary agent identity |
-| agent.taskId | supplementary task id |
+| agent.taskId | supplementary task ID |
 | agent.mandateVersion | supplementary mandate version |
 
-## 公开证据格式
+## Public Evidence
 
-链上公开证据应只包含：
+Public on-chain evidence should contain only:
 
 ```text
 travelRulePayloadHash
 transactionReference
 paymentIntentHash
 mandateHash
-vasp A/B attestation hashes
+VASP A/B attestation hashes
 complianceProofHash
 ```
 
-身份明文只出现在 VASP 之间的加密 exchange 中。
+Identity plaintext appears only in encrypted exchange between VASPs.
 
-## 第三方 verifier
+## Third-Party Verifier
 
-参考实现：
+Reference implementation:
 
 ```text
 verifier/agentpay-verify.js
 ```
 
-它验证 mandate、Merchant、VASP、Travel Rule hash 和 paymentId 绑定，不要求连接本地 API。
+It checks the mandate, merchant, VASP attestations, Travel Rule hash, payment ID binding, and on-chain receipt without relying on the local API.
 
-## 扩展规则
+## Extension Rules
 
-新增字段必须向后兼容：
+New fields must be backward compatible:
 
-- 提升 `schemaVersion`。
-- 更新 Schema。
-- 增加测试向量。
-- 保持旧 verifier 能忽略未知可选字段，但不能忽略新增 mandatory 字段。
+- Increase `schemaVersion`.
+- Update the JSON Schema.
+- Add test vectors.
+- Keep old verifiers able to ignore unknown optional fields while rejecting missing mandatory fields.

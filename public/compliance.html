@@ -4,127 +4,127 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f6f7">
-    <title>AgentPay 本地链操作台</title>
+    <title>AgentPay Local Console</title>
     <link rel="stylesheet" href="/app.css">
   </head>
   <body class="compliance-dashboard">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="AgentPay 首页">
+      <a class="brand" href="/" aria-label="AgentPay home">
         <span class="brand-mark">A</span>
-        <span><strong>AgentPay</strong><small>本地链操作台</small></span>
+        <span><strong>AgentPay</strong><small>Local Console</small></span>
       </a>
-      <div class="network-status"><span class="live-dot"></span><span>本地 EVM</span><span id="network-id" class="network-id">Chain 31337</span></div>
-      <div class="top-actions"><span id="last-updated">正在同步链数据</span><button id="refresh-button" class="icon-button" type="button" title="立即刷新">↻</button></div>
+      <div class="network-status"><span class="live-dot"></span><span>Local EVM</span><span id="network-id" class="network-id">Chain 31337</span></div>
+      <div class="top-actions"><span id="last-updated">Syncing chain data</span><button id="refresh-button" class="icon-button" type="button" title="Refresh now">↻</button></div>
     </header>
 
     <main class="page-shell">
       <section class="page-heading">
-        <div><p class="eyebrow">DELEGATED PAYMENTS / LOCAL NETWORK</p><h1>支付与链上活动</h1><p class="subheading">提交合成测试支付，查看策略判定、VASP 消息和链上状态。</p></div>
-        <div id="connection-badge" class="connection-badge"><span class="live-dot"></span>正在连接</div>
+        <div><p class="eyebrow">DELEGATED PAYMENTS / LOCAL NETWORK</p><h1>Payments and On-Chain Activity</h1><p class="subheading">Submit synthetic test payments and inspect policy decisions, VASP messages, and chain state.</p></div>
+        <div id="connection-badge" class="connection-badge"><span class="live-dot"></span>Connecting</div>
       </section>
 
-      <section class="metric-grid" aria-label="链状态概览">
-        <article class="metric"><span>当前区块</span><strong id="metric-block">—</strong><small id="metric-chain">本地 EVM 网络</small></article>
-        <article class="metric"><span>已登记支付</span><strong id="metric-payments">—</strong><small>PaymentSettled 事件</small></article>
-        <article class="metric"><span>交易账户总余额</span><strong id="metric-total-balance">—</strong><small>按账户合计 pUSD</small></article>
+      <section class="metric-grid" aria-label="Chain overview">
+        <article class="metric"><span>Current block</span><strong id="metric-block">—</strong><small id="metric-chain">Local EVM network</small></article>
+        <article class="metric"><span>Settled payments</span><strong id="metric-payments">—</strong><small>PaymentSettled events</small></article>
+        <article class="metric"><span>Total transaction-account balance</span><strong id="metric-total-balance">—</strong><small>pUSD by account</small></article>
       </section>
 
       <section class="panel accounts-panel">
-        <div class="panel-heading"><div><p class="eyebrow">TEST ACCOUNTS</p><h2>测试账户与余额</h2></div><span id="account-count" class="subtle-label">等待账户</span></div>
-        <div class="table-wrap"><table><thead><tr><th>账户</th><th>角色</th><th>地址</th><th>pUSD 余额</th></tr></thead><tbody id="accounts-body"><tr><td colspan="4" class="empty-cell">正在读取账户余额…</td></tr></tbody></table></div>
+        <div class="panel-heading"><div><p class="eyebrow">TEST ACCOUNTS</p><h2>Test Accounts and Balances</h2></div><span id="account-count" class="subtle-label">Waiting for accounts</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Account</th><th>Role</th><th>Address</th><th>pUSD balance</th></tr></thead><tbody id="accounts-body"><tr><td colspan="4" class="empty-cell">Loading account balances…</td></tr></tbody></table></div>
       </section>
 
       <section class="workspace-grid">
         <div class="primary-column">
           <section class="panel payment-panel">
-            <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2>发起代理支付</h2></div><span id="authorization-badge" class="status-pill">检查授权</span></div>
+            <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2>Create Agent Payment</h2></div><span id="authorization-badge" class="status-pill">Checking authorization</span></div>
 
               <div class="form-grid">
-                <label class="field"><span>付款委托人</span><select id="principal-select" required><option value="">正在读取账户…</option></select><small id="principal-address" class="field-hint">—</small></label>
-                <label class="field"><span>代理账户</span><input id="agent-address" readonly value="读取中"></label>
-                <div class="field"><span>单日限额（香港时间）</span><div id="daily-limit" class="readonly-value">—</div></div>
+                <label class="field"><span>Principal</span><select id="principal-select" required><option value="">Loading accounts…</option></select><small id="principal-address" class="field-hint">—</small></label>
+                <label class="field"><span>Agent account</span><input id="agent-address" readonly value="Loading"></label>
+                <div class="field"><span>Daily limit (Hong Kong time)</span><div id="daily-limit" class="readonly-value">—</div></div>
               </div>
-              <fieldset class="payment-modes"><legend>付款用途</legend>
-                <label><input type="radio" name="payment-mode" value="custom" checked> 自定义测试支付</label>
-                <label><input type="radio" name="payment-mode" value="report"> 购买 API 报告</label>
+              <fieldset class="payment-modes"><legend>Payment purpose</legend>
+                <label><input type="radio" name="payment-mode" value="custom" checked> Custom test payment</label>
+                <label><input type="radio" name="payment-mode" value="report"> Purchase API report</label>
               </fieldset>
             <form id="payment-form"><div class="form-grid">
-                <label class="field field-wide"><span>收款人账户 <small>仅显示白名单账户</small></span><select id="recipient-select" required><option value="">正在读取账户…</option></select><small id="recipient-address" class="field-hint">—</small></label>
-                <label class="field"><span>支付金额</span><span class="amount-input"><input id="amount-input" type="number" min="0.000001" max="25" step="0.000001" value="2" required><b>pUSD</b></span></label>
-                <div class="field"><span>单笔上限</span><div id="transaction-limit" class="readonly-value">25 pUSD</div></div>
+                <label class="field field-wide"><span>Recipient account <small>Whitelisted accounts only</small></span><select id="recipient-select" required><option value="">Loading accounts…</option></select><small id="recipient-address" class="field-hint">—</small></label>
+                <label class="field"><span>Payment amount</span><span class="amount-input"><input id="amount-input" type="number" min="0.000001" max="25" step="0.000001" value="2" required><b>pUSD</b></span></label>
+                <div class="field"><span>Per-transaction limit</span><div id="transaction-limit" class="readonly-value">25 pUSD</div></div>
               </div>
-              <div class="policy-note"><span class="note-indicator"></span><span>支付将依序通过授权与策略检查、Travel Rule 消息交换，再提交至本地链。</span></div>
-              <div class="form-footer"><p id="form-message" role="status">测试资产仅存在于本地链。</p><button id="submit-button" class="primary-button" type="submit"><span>提交测试支付</span><b>→</b></button></div>
+              <div class="policy-note"><span class="note-indicator"></span><span>The payment passes authorization and policy checks, Travel Rule exchange, and local-chain settlement in sequence.</span></div>
+              <div class="form-footer"><p id="form-message" role="status">Test assets exist only on the local chain.</p><button id="submit-button" class="primary-button" type="submit"><span>Submit test payment</span><b>→</b></button></div>
             </form>
           <div id="report-flow" hidden>
-            <div class="panel-heading"><div><p class="eyebrow">HTTP 402</p><h2>购买 API 报告</h2></div><span class="status-pill">2 pUSD</span></div>
-            <p class="subheading">使用上方选定的委托人向 Finley Rhodes 购买报告。</p>
+            <div class="panel-heading"><div><p class="eyebrow">HTTP 402</p><h2>Purchase API Report</h2></div><span class="status-pill">2 pUSD</span></div>
+            <p class="subheading">Use the selected principal to purchase a report from Finley Rhodes.</p>
           <div class="demo-actions">
-            <button type="button" id="authorize" class="demo-button">签署委托人授权</button>
-            <button type="button" id="revoke" class="demo-button">撤销委托人授权</button>
+            <button type="button" id="authorize" class="demo-button">Sign principal mandate</button>
+            <button type="button" id="revoke" class="demo-button">Revoke principal mandate</button>
           </div>
           <div class="demo-actions">
-            <button type="button" id="issue" class="primary-button">获取付款报价（HTTP 402）</button>
-            <button type="button" id="pay" class="primary-button" disabled>确认付款</button>
-            <button type="button" id="unlock" class="demo-button" disabled>读取报告</button>
-            <button type="button" id="new" class="demo-button">开始另一笔购买</button>
+            <button type="button" id="issue" class="primary-button">Request payment quote (HTTP 402)</button>
+            <button type="button" id="pay" class="primary-button" disabled>Confirm payment</button>
+            <button type="button" id="unlock" class="demo-button" disabled>Read report</button>
+            <button type="button" id="new" class="demo-button">Start another purchase</button>
           </div>
           <details class="demo-tests">
-            <summary>拒付场景</summary>
+            <summary>Rejection scenarios</summary>
             <div class="demo-actions">
-              <button type="button" id="invalid" class="demo-button" disabled>测试无效证明</button>
-              <button type="button" id="limit" class="demo-button">测试单笔超限（26 pUSD）</button>
-              <button type="button" id="authorize-restricted" class="demo-button">签署受限测试授权（仅 Finley）</button>
-              <button type="button" id="blocked" class="demo-button">测试白名单外收款人</button>
+              <button type="button" id="invalid" class="demo-button" disabled>Test invalid proof</button>
+              <button type="button" id="limit" class="demo-button">Test per-transaction limit (26 pUSD)</button>
+              <button type="button" id="authorize-restricted" class="demo-button">Sign restricted test mandate (Finley only)</button>
+              <button type="button" id="blocked" class="demo-button">Test non-whitelisted recipient</button>
             </div>
           </details>
           </div>
         </section>
 
         <section class="panel">
-          <div class="panel-heading"><div><p class="eyebrow">PAYMENT TRACE</p><h2 id="result-heading">自定义测试支付 · 结果与审计</h2></div></div>
-          <div id="custom-output"><p id="custom-empty" class="subheading">提交测试支付后可查看付款回执。</p><div id="payment-result" class="payment-result" hidden></div></div>
-          <div id="report-output" hidden><p id="report-status" class="subheading">等待报价</p>
+          <div class="panel-heading"><div><p class="eyebrow">PAYMENT TRACE</p><h2 id="result-heading">Custom Test Payment · Result and Audit</h2></div></div>
+          <div id="custom-output"><p id="custom-empty" class="subheading">Submit a test payment to view its receipt.</p><div id="payment-result" class="payment-result" hidden></div></div>
+          <div id="report-output" hidden><p id="report-status" class="subheading">Waiting for quote</p>
           <div class="demo-actions">
-            <button type="button" id="audit" class="demo-button" disabled>查看付款审计</button>
-            <button type="button" id="export" class="demo-button" disabled>下载公开核验凭据</button>
+            <button type="button" id="audit" class="demo-button" disabled>View payment audit</button>
+            <button type="button" id="export" class="demo-button" disabled>Download public credential</button>
           </div>
           <p id="quote-reference" class="field-hint" hidden></p>
-          <pre id="result" class="payment-result" aria-live="polite">获取报价后，付款结果与审计记录会显示在这里。</pre></div>
+          <pre id="result" class="payment-result" aria-live="polite">Payment results and audit records appear here after requesting a quote.</pre></div>
         </section>
           <section class="panel flow-panel">
-            <div class="panel-heading"><div><p class="eyebrow">PAYMENT TRACE</p><h2>最近支付流程</h2></div><span id="payment-count-label" class="subtle-label">链上事件</span></div>
-            <div class="table-wrap"><table><thead><tr><th>支付 ID</th><th>金额</th><th>区块</th><th>交易状态</th><th>交易哈希</th></tr></thead><tbody id="payments-body"><tr><td colspan="5" class="empty-cell">正在读取支付记录…</td></tr></tbody></table></div>
+            <div class="panel-heading"><div><p class="eyebrow">PAYMENT TRACE</p><h2>Recent Payment Flow</h2></div><span id="payment-count-label" class="subtle-label">On-chain events</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Payment ID</th><th>Amount</th><th>Block</th><th>Status</th><th>Transaction hash</th></tr></thead><tbody id="payments-body"><tr><td colspan="5" class="empty-cell">Loading payment records…</td></tr></tbody></table></div>
           </section>
 
           <section class="panel chain-panel">
-            <div class="panel-heading"><div><p class="eyebrow">BLOCK EXPLORER</p><h2>最近区块</h2></div><span id="block-range" class="subtle-label">等待节点</span></div>
-            <div class="table-wrap"><table><thead><tr><th>高度</th><th>区块哈希</th><th>交易数</th><th>Gas 使用</th><th>时间</th></tr></thead><tbody id="blocks-body"><tr><td colspan="5" class="empty-cell">正在读取区块…</td></tr></tbody></table></div>
+            <div class="panel-heading"><div><p class="eyebrow">BLOCK EXPLORER</p><h2>Recent Blocks</h2></div><span id="block-range" class="subtle-label">Waiting for node</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Height</th><th>Block hash</th><th>Transactions</th><th>Gas used</th><th>Time</th></tr></thead><tbody id="blocks-body"><tr><td colspan="5" class="empty-cell">Loading blocks…</td></tr></tbody></table></div>
           </section>
         </div>
 
         <aside class="side-column">
           <section class="panel detail-panel">
-            <div class="panel-heading"><div><p class="eyebrow">ON-CHAIN INSPECTOR</p><h2 id="inspector-title">链上检查器</h2></div><button id="clear-inspector" class="text-button" type="button">清除</button></div>
-            <p id="inspector-hint" class="inspector-hint">选择区块或交易，查看原始链上字段。</p>
-            <div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>⌕</span><p>点击区块高度或交易哈希<br>加载详细信息</p></div></div>
+            <div class="panel-heading"><div><p class="eyebrow">ON-CHAIN INSPECTOR</p><h2 id="inspector-title">On-Chain Inspector</h2></div><button id="clear-inspector" class="text-button" type="button">Clear</button></div>
+            <p id="inspector-hint" class="inspector-hint">Select a block or transaction to inspect raw on-chain fields.</p>
+            <div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>⌕</span><p>Click a block height or transaction hash<br>to load details</p></div></div>
           </section>
           <section class="panel contracts-panel">
-            <div class="panel-heading"><div><p class="eyebrow">DEPLOYED CONTRACTS</p><h2>合约与账户</h2></div></div>
+            <div class="panel-heading"><div><p class="eyebrow">DEPLOYED CONTRACTS</p><h2>Contracts and Accounts</h2></div></div>
             <div class="address-list">
-              <div class="address-item"><span class="address-role">TestToken · pUSD</span><button class="address-value" data-copy="token">读取中</button></div>
-              <div class="address-item"><span class="address-role">AgentPayPayment</span><button class="address-value" data-copy="registry">读取中</button></div>
-              <div class="address-item"><span class="address-role">授权代理</span><button class="address-value" data-copy="agent">读取中</button></div>
+              <div class="address-item"><span class="address-role">TestToken · pUSD</span><button class="address-value" data-copy="token">Loading</button></div>
+              <div class="address-item"><span class="address-role">AgentPayPayment</span><button class="address-value" data-copy="registry">Loading</button></div>
+              <div class="address-item"><span class="address-role">Authorized agent</span><button class="address-value" data-copy="agent">Loading</button></div>
             </div>
             <p id="copy-feedback" class="copy-feedback" aria-live="polite"></p>
           </section>
           <section class="panel legend-panel">
-            <div class="panel-heading"><div><p class="eyebrow">PAYMENT PIPELINE</p><h2>支付状态</h2></div></div>
-            <ol class="pipeline-list"><li><i>1</i><span><b>策略检查</b><small>限额、白名单、授权</small></span></li><li><i>2</i><span><b>Travel Rule</b><small>加密、签名、VASP 确认</small></span></li><li><i>3</i><span><b>链上提交</b><small>代币转账、哈希登记</small></span></li><li><i>4</i><span><b>确认与审计</b><small>交易回执、状态记录</small></span></li></ol>
+            <div class="panel-heading"><div><p class="eyebrow">PAYMENT PIPELINE</p><h2>Payment Status</h2></div></div>
+          <ol class="pipeline-list"><li><i>1</i><span><b>Policy checks</b><small>Limits, allowlist, authorization</small></span></li><li><i>2</i><span><b>Travel Rule</b><small>Encryption, signatures, VASP acknowledgement</small></span></li><li><i>3</i><span><b>On-chain submission</b><small>Token transfer and hash recording</small></span></li><li><i>4</i><span><b>Confirmation and audit</b><small>Receipt and status records</small></span></li></ol>
           </section>
         </aside>
       </section>
-      <footer class="page-footer"><span>MSBD5017 · Agent Payment Prototype</span><span>合成数据 / 本地测试链 / 非生产环境</span></footer>
+      <footer class="page-footer"><span>MSBD5017 · Agent Payment Prototype</span><span>Synthetic data / local test chain / non-production</span></footer>
     </main>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="/app.js" defer></script>

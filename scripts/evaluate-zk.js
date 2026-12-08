@@ -93,12 +93,12 @@ async function main() {
     for (const dir of [out,archive]) fs.writeFileSync(path.join(dir,filename),JSON.stringify(samples,null,2)+"\n");
   }
   const rows = [
-    ["直接支付","directMs","ms"],["直接支付","directGas","gas"],["完整支付","fullMs","ms"],
-    ["委托签名","mandateSignMs","ms"],["委托验签","mandateVerifyMs","ms"],["加密交换","exchangeMs","ms"],
-    ["VASP 消息与回执","vaspWireBytes","bytes"],["Groth16 证明生成","proveMs","ms"],
-    ["独立 verifier 调用","verifyProofCallMs","ms"],["独立 verifier 调用估算","verifyProofGasEstimate","gas"],
-    ["生成报价与证明","issueAndProveMs","ms"],["结算并等待确认","settleMs","ms"],
-    ["完整结算交易","settlementGas","gas"],["证明信封","proofEnvelopeBytes","bytes"]
+    ["Direct payment","directMs","ms"],["Direct payment","directGas","gas"],["Full payment","fullMs","ms"],
+    ["Mandate signing","mandateSignMs","ms"],["Mandate verification","mandateVerifyMs","ms"],["Encrypted exchange","exchangeMs","ms"],
+    ["VASP message and acknowledgement","vaspWireBytes","bytes"],["Groth16 proof generation","proveMs","ms"],
+    ["Independent verifier call","verifyProofCallMs","ms"],["Independent verifier call estimate","verifyProofGasEstimate","gas"],
+    ["Quote and proof generation","issueAndProveMs","ms"],["Settlement and confirmation","settleMs","ms"],
+    ["Full settlement transaction","settlementGas","gas"],["Proof envelope","proofEnvelopeBytes","bytes"]
   ];
   const table = rows.map(([name,field,unit])=>{
     const values = all.map(row=>row[field]).sort((a,b)=>a-b);
@@ -106,13 +106,13 @@ async function main() {
     const p95 = values[Math.ceil(values.length * 0.95)-1];
     return "| "+[name,unit,Number(median.toFixed(3)),Number(p95.toFixed(3))].join(" | ")+" |";
   });
-  const report = ["# AgentPay 证明版评测","",
-    "3 次独立本地 Hardhat 部署，每轮 30 个不同发票。共 90 笔结算，每笔重试一次，逐笔检查本金余额变化、付款引用和证据哈希。",
-    "两组使用独立的同款授权注册合约、相同签名授权条款、代理、收款人、代币和每笔 1 pUSD 的模块级顺序负载，交替先后顺序。直接组仅消费授权并转账，VASP 字节数为零。完整组计入报价、持久化、证明及结算；HTTP 往返不计入。",
-    "下表汇总 90 次观测。P95 使用最近秩。耗时包含本地运行时和节点开销。独立验签调用与结算分别计时，结算交易已包含合约验签。",
-    "","| 指标 | 单位 | 中位数 | P95 |","| --- | --- | ---: | ---: |",...table,"",
-    "每轮首笔在有效结算前测试空证明和损坏证明，结算后重新加载状态。另可运行 npm run test:restart 复现 API 进程中断和恢复。",
-    "","[第一轮](zk-round-1.json) · [第二轮](zk-round-2.json) · [第三轮](zk-round-3.json)",""].join("\n");
+  const report = ["# AgentPay Proof-Required Evaluation","",
+    "Three independent local Hardhat deployments, each with 30 distinct invoices. The run recorded 90 settlements and retried each payment once, checking the principal balance, payment reference, and evidence hash.",
+    "Both arms used separate instances of the same authorization registry, identical signed mandate terms, the same agent, recipient, token, and sequential 1 pUSD workload. The direct arm consumed authorization and transferred tokens only; VASP bytes were zero. The full arm included quoting, persistence, proof generation, and settlement. HTTP round-trip time was excluded.",
+    "The table summarizes 90 observations. P95 uses the nearest-rank method. Latency includes local runtime and node overhead. Independent verifier calls and settlement were timed separately; settlement includes on-chain verifier execution.",
+    "","| Metric | Unit | Median | P95 |","| --- | --- | ---: | ---: |",...table,"",
+    "Before the first valid settlement in each round, the test submitted an empty proof and a damaged proof. State was reloaded after settlement. Run npm run test:restart to reproduce API interruption and recovery.",
+    "","[Round 1](zk-round-1.json) · [Round 2](zk-round-2.json) · [Round 3](zk-round-3.json)",""].join("\n");
   for (const dir of [out,archive]) fs.writeFileSync(path.join(dir,"zk-evaluation.md"),report);
 
 }
