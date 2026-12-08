@@ -321,16 +321,16 @@ async function createApi({ provider, deployments, statePath, hooks, localDemoCon
       if (action === "revoke") {
         const mandateHash = await v1.registry.latestMandateHash(account.address);
         if (!await v1.registry.isMandateActive(mandateHash))
-          return respond(response,409,{error:"当前没有有效授权可撤销"});
+          return respond(response,409,{error:"No active mandate is available to revoke"});
         const tx = await v1.registry.connect(signer).revokeMandate(mandateHash);
         await tx.wait();
-        return respond(response,200,{transactionHash:tx.hash,status:"授权已撤销"});
+        return respond(response,200,{transactionHash:tx.hash,status:"Mandate revoked"});
       }
       const {mandate, recipients, approve} = await draftMandate(principalIndex, restricted === true);
       const signature = await signMandate(signer, deployments.delegationRegistry, mandate);
       await (await signer.sendTransaction(approve)).wait();
       const mandateHash = await v1.acceptMandate(principalIndex, mandate, signature, recipients);
-      return respond(response,200,{mandateHash,status:"授权已登记"});
+      return respond(response,200,{mandateHash,status:"Mandate registered"});
     }
     if (v1 && request.method === "GET" && url.pathname === "/api/v1/mandates") {
       const index = Number(url.searchParams.get("principalIndex") || 1);
@@ -366,7 +366,7 @@ async function createApi({ provider, deployments, statePath, hooks, localDemoCon
           const rawAmount = url.searchParams.get("amount") || "";
           if (!/^\d{1,6}(?:\.\d{1,6})?$/.test(rawAmount) || amount <= 0 ||
               !testAccounts.some(account => account.index === recipientIndex && account.roles.includes("RECIPIENT")))
-            return respond(response,400,{error:"请选择有效账户并输入正数金额（最多六位小数）"});
+            return respond(response,400,{error:"Select a valid account and enter a positive amount with at most six decimal places"});
           resourceHash = ethers.id("sandbox-transfer");
         } else if (!Object.hasOwn(offers,name) || offers[name][0] !== recipientIndex || offers[name][1] !== amount)
           return respond(response,400,{error:"Offer amount or recipient does not match merchant terms"});
@@ -377,10 +377,10 @@ async function createApi({ provider, deployments, statePath, hooks, localDemoCon
       const previous = cacheId && persistedState.v1Challenges?.[cacheId];
       if (previous && previous.fields !== JSON.stringify(fields)) return respond(response,409,{error:"IDEMPOTENCY_CONFLICT"});
       if (previous && !await v1.registry.isMandateActive(previous.package.mandateHash)) {
-        return respond(response,403,{error:"INACTIVE_MANDATE",message:"原报价对应的授权已失效，请重新签署授权并开始新的购买。"});
+        return respond(response,403,{error:"INACTIVE_MANDATE",message:"The mandate for the original quote is no longer active. Sign a new mandate and start a new purchase."});
       }
       if (previous && (await provider.getBlock("latest")).timestamp >= Number(previous.package.intent.expiresAt)) {
-        return respond(response,410,{error:"QUOTE_EXPIRED",message:"付款报价已过期，请点击「开始另一笔购买」后获取新报价。"});
+        return respond(response,410,{error:"QUOTE_EXPIRED",message:"The payment quote has expired. Start another purchase and request a new quote."});
       }
       let packageV1 = previous?.package;
       if (!packageV1) {
@@ -395,7 +395,7 @@ async function createApi({ provider, deployments, statePath, hooks, localDemoCon
       }
       if (url.searchParams.get("testBlockedRecipient") === "1" &&
           await v1.registry.recipientAllowed(packageV1.mandateHash, packageV1.intent.payee)) {
-        return respond(response,409,{error:"请先签署受限测试授权，再测试白名单外收款人"});
+        return respond(response,409,{error:"Sign the restricted test mandate before testing a non-whitelisted recipient"});
       }
       packageV1 = {...packageV1};
       if (deployments.complianceVerifier) delete packageV1.ivmsPayload;

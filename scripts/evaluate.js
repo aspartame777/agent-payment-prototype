@@ -88,17 +88,17 @@ async function main() {
     successfulRecoveries: recovery.filter(r => r.finalStatus === "CONFIRMED" && r.payments === 1 && !r.incorrectBindings && r.ackRestored !== false).length,
     recoveryAttempts: recovery.length
   };
-  const notes = "相同委托人、收款人、授权规则和请求金额，每组各 " + samples +
-    " 笔，交替执行。两组预先批准代币额度。直接组由代理 transferFrom，完整组经过 API 处理、文件持久化、VASP 交换和合约登记。时延包含本机处理与 Hardhat 自动出块，未计 HTTP 网络传输。Gas 差值包括登记成本。传输字节仅计序列化密文信封及签名 ACK。";
+  const notes = "Same principal, recipient, authorization rules, and amount in each arm, with " + samples +
+    " payments per arm executed alternately. Both arms pre-approved token allowance. The direct arm used agent transferFrom; the full arm included API processing, file persistence, VASP exchange, and contract recording. Latency includes local processing and Hardhat auto-mining but excludes HTTP transport. Gas includes recording cost. Wire bytes include only the serialized encrypted envelope and signed acknowledgement.";
   const report = { generatedAt: new Date().toISOString(), chainId: 31337, samples, timings, components, metrics, cases, notes };
   const rows = cases.map(r => `| ${r.scenario} | ${r.firstStatus} | ${r.finalStatus} | ${r.payments} | ${r.dailySpendDelta} |`);
-  const md = ["# 代理支付一致性实验", "", notes, "",
-    "| 路径 | 中位延迟 (ms) | P95 (ms) | 中位 Gas | VASP 字节/笔（中位） |", "|---|---:|---:|---:|---:|",
+  const md = ["# AgentPay Payment Consistency Experiment", "", notes, "",
+    "| Path | Median latency (ms) | P95 (ms) | Median gas | VASP bytes/payment (median) |", "|---|---:|---:|---:|---:|",
     ...Object.entries(timings).map(([k,v]) => `| ${k} | ${v.latencyMs.median} | ${v.latencyMs.p95.toFixed(3)} | ${v.gas.median} | ${v.vaspBytes.median ?? 0} |`), "",
-    `单模块中位耗时（ms）：策略检查 ${components.policyCheckMs.median}，已撤销拒绝 ${components.revokedRejectionMs.median}，VASP 交换 ${components.vaspExchangeMs.median}。`, "",
-    "| 场景 | 首次结果 | 最终结果 | 链上付款次数 | 额度净占用 (pUSD) |", "|---|---|---|---:|---:|", ...rows, "",
-    `错绑 ${metrics.incorrectBindings}，重复付款 ${metrics.duplicatePayments}，未授权付款 ${metrics.unauthorizedPayments}，未决请求 ${metrics.unresolvedRequests}，故障恢复 ${metrics.successfulRecoveries}/${metrics.recoveryAttempts}。`,
-    "", "同目录 JSON 提供付款 ID、消息 ID、授权版本、交易哈希、状态轨迹和实测余额变化。"].join("\n");
+    `Module medians (ms): policy check ${components.policyCheckMs.median}, revoked rejection ${components.revokedRejectionMs.median}, VASP exchange ${components.vaspExchangeMs.median}.`, "",
+    "| Scenario | First result | Final result | On-chain payments | Net budget used (pUSD) |", "|---|---|---|---:|---:|", ...rows, "",
+    `Incorrect bindings ${metrics.incorrectBindings}, duplicate payments ${metrics.duplicatePayments}, unauthorized payments ${metrics.unauthorizedPayments}, unresolved requests ${metrics.unresolvedRequests}, successful recoveries ${metrics.successfulRecoveries}/${metrics.recoveryAttempts}.`,
+    "", "The JSON file in the same directory contains payment IDs, message IDs, mandate versions, transaction hashes, state traces, and measured balance changes."].join("\n");
   const dir = path.join(__dirname, "..", "reports");
   fs.writeFileSync(path.join(dir, "evaluation-latest.json"), JSON.stringify(report, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "evaluation-latest.md"), md + "\n");

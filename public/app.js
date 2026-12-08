@@ -28,7 +28,7 @@ function renderOverview(data) {
   updatePrincipalAuthorization();
   const badge = $("#connection-badge");
   badge.classList.remove("offline");
-  badge.innerHTML = '<span class="live-dot"></span>节点已连接';
+  badge.innerHTML = '<span class="live-dot"></span>Node connected';
   const addressValues = { token: data.token, registry: data.registry, agent: data.authorizedAgent };
   document.querySelectorAll("[data-copy]").forEach((button) => {
     const address = addressValues[button.dataset.copy];
@@ -38,7 +38,7 @@ function renderOverview(data) {
 }
 
 function roleLabel(roles) {
-  const labels = { DEPLOYER: "部署账户", PRINCIPAL: "委托人", AGENT: "代理", RECIPIENT: "收款人", OBSERVER: "观察账户" };
+  const labels = { DEPLOYER: "Deployer", PRINCIPAL: "Principal", AGENT: "Agent", RECIPIENT: "Recipient", OBSERVER: "Observer" };
   return roles.map((role) => labels[role] || role).join(" / ");
 }
 
@@ -57,16 +57,16 @@ function renderAccounts(accounts) {
   recipientSelect.value = recipients.some((account) => String(account.index) === previousRecipient) ? previousRecipient : String(recipients[0]?.index ?? "");
   updateSelectedAddresses();
 
-  $("#account-count").textContent = `${accounts.length} 个账户 · ${accounts.reduce((sum, account) => sum + Number(account.balance), 0).toLocaleString()} pUSD 总余额`;
+  $("#account-count").textContent = `${accounts.length} accounts · ${accounts.reduce((sum, account) => sum + Number(account.balance), 0).toLocaleString()} pUSD total`;
   const tbody = $("#accounts-body");
   tbody.innerHTML = accounts.length ? accounts.map((account) => `<tr>
     <td>${escapeHtml(account.name)}</td>
     <td>${escapeHtml(roleLabel(account.roles))}</td>
     <td><button class="hash-button account-address" data-address="${escapeHtml(account.address)}" title="${escapeHtml(account.address)}">${short(account.address, 13, 9)}</button></td>
     <td>${Number(account.balance).toLocaleString()} pUSD</td>
-  </tr>`).join("") : '<tr><td colspan="4" class="empty-cell">没有可显示的账户</td></tr>';
+  </tr>`).join("") : '<tr><td colspan="4" class="empty-cell">No accounts to display</td></tr>';
   tbody.querySelectorAll(".account-address").forEach((button) => button.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(button.dataset.address); setToast("账户地址已复制"); }
+    try { await navigator.clipboard.writeText(button.dataset.address); setToast("Account address copied"); }
     catch { setToast(button.dataset.address); }
   }));
 }
@@ -89,12 +89,12 @@ function updateSelectedAddresses() {
   $("#recipient-address").textContent = recipient?.address || "—";
   const limits = state.overview?.principalPolicies?.[$("#principal-select").value];
   if (limits) {
-    ($("#transaction-limit") || $(".readonly-value")).textContent = limits.perTransactionLimit == null ? "待签署授权" : Number(limits.perTransactionLimit) + " pUSD";
+  ($("#transaction-limit") || $(".readonly-value")).textContent = limits.perTransactionLimit == null ? "Mandate required" : Number(limits.perTransactionLimit) + " pUSD";
     $("#amount-input").max = limits.perTransactionLimit ?? 25;
   }
   const dailyLimit = $("#daily-limit");
   if (dailyLimit) {
-    dailyLimit.textContent = limits?.dailyLimit == null ? "待签署授权" : Number(limits.dailyLimit) + " pUSD";
+  dailyLimit.textContent = limits?.dailyLimit == null ? "Mandate required" : Number(limits.dailyLimit) + " pUSD";
   }
   updatePrincipalAuthorization();
 }
@@ -109,27 +109,27 @@ function updatePrincipalAuthorization() {
   const authorization = state.overview?.authorizations?.[principalIndex];
   const auth = $("#authorization-badge");
   const active = Boolean(authorization?.active);
-  auth.textContent = active ? "该委托人授权有效" : "待授权、已撤销或已过期";
+  auth.textContent = active ? "Principal mandate active" : "Authorization required, revoked, or expired";
   auth.classList.toggle("inactive", !active);
   const pendingKey = sessionStorage.getItem("payment:" + formFingerprint());
   $("#submit-button").disabled = state.requestPending || (!active && !pendingKey);
-  if (!state.requestPending) $("#submit-button span").textContent = pendingKey ? "查询或恢复原付款" : "提交测试支付";
+  if (!state.requestPending) $("#submit-button span").textContent = pendingKey ? "Query or recover original payment" : "Submit test payment";
 }
 
 function renderPayments(items) {
   state.payments = items;
   $("#metric-payments").textContent = items.length.toLocaleString();
-  $("#payment-count-label").textContent = `最近 ${items.length} 条链上事件`;
+  $("#payment-count-label").textContent = `Latest ${items.length} on-chain events`;
   const tbody = $("#payments-body");
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">还没有链上支付记录</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No on-chain payments yet</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((payment) => `<tr>
     <td><button class="data-link payment-link" data-payment="${payment.paymentId}" title="${payment.paymentId}">${short(payment.paymentId, 12, 6)}</button></td>
     <td>${Number(payment.amount).toLocaleString()} pUSD</td>
     <td><button class="data-link block-link" data-block="${payment.blockNumber}">#${payment.blockNumber}</button></td>
-    <td><span class="table-status">已确认</span></td>
+    <td><span class="table-status">Confirmed</span></td>
     <td><button class="hash-button tx-link" data-tx="${payment.transactionHash}" title="${payment.transactionHash}">${short(payment.transactionHash, 12, 8)}</button></td>
   </tr>`).join("");
   tbody.querySelectorAll(".tx-link").forEach((button) => button.addEventListener("click", () => inspectTransaction(button.dataset.tx)));
@@ -139,9 +139,9 @@ function renderPayments(items) {
 
 function renderBlocks(items) {
   const tbody = $("#blocks-body");
-  $("#block-range").textContent = items.length ? `最新 ${items.length} 个区块` : "等待区块";
+  $("#block-range").textContent = items.length ? `Latest ${items.length} blocks` : "Waiting for blocks";
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">暂无区块</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No blocks available</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((block) => `<tr>
@@ -160,11 +160,11 @@ async function refresh() {
     renderOverview(overview);
     renderPayments(overview.payments || payments.payments);
     renderBlocks(blocks.blocks);
-    $("#last-updated").textContent = `更新于 ${new Date().toLocaleTimeString("zh-HK", { hour12: false })}`;
+    $("#last-updated").textContent = `Updated ${new Date().toLocaleTimeString("en-HK", { hour12: false })}`;
   } catch (error) {
     const badge = $("#connection-badge");
     badge.classList.add("offline");
-    badge.innerHTML = '<span class="live-dot"></span>节点不可用';
+    badge.innerHTML = '<span class="live-dot"></span>Node unavailable';
     $("#last-updated").textContent = error.message;
   }
 }
@@ -180,16 +180,16 @@ function escapeHtml(value) {
 }
 
 async function inspectBlock(height) {
-  $("#inspector-title").textContent = `区块 #${height}`;
-  $("#inspector-hint").textContent = "正在从本地节点读取区块字段…";
+  $("#inspector-title").textContent = `Block #${height}`;
+  $("#inspector-hint").textContent = "Loading block fields from the local node…";
   try {
     const block = await api(`/api/blocks/${height}`);
     state.selectedBlock = block;
-    showDetails(`区块 #${block.number}`, `${block.transactions.length} 笔交易 · ${fmtTime(block.timestamp)}`, [
-      ["区块高度", block.number], ["区块哈希", block.hash], ["父区块哈希", block.parentHash],
-      ["时间戳", `${block.timestamp} · ${fmtTime(block.timestamp)}`], ["Gas 使用", block.gasUsed], ["Gas 上限", block.gasLimit],
-      ["交易数量", block.transactions.length],
-      ...block.transactions.map((tx, index) => [`交易 ${index + 1}`, tx.hash])
+    showDetails(`Block #${block.number}`, `${block.transactions.length} transactions · ${fmtTime(block.timestamp)}`, [
+      ["Block height", block.number], ["Block hash", block.hash], ["Parent hash", block.parentHash],
+      ["Timestamp", `${block.timestamp} · ${fmtTime(block.timestamp)}`], ["Gas used", block.gasUsed], ["Gas limit", block.gasLimit],
+      ["Transaction count", block.transactions.length],
+      ...block.transactions.map((tx, index) => [`Transaction ${index + 1}`, tx.hash])
     ]);
     $("#inspector-content").querySelectorAll(".detail-row").forEach((row, index) => {
       if (index >= 7) {
@@ -197,37 +197,37 @@ async function inspectBlock(height) {
         row.addEventListener("click", () => inspectTransaction(block.transactions[index - 7].hash));
       }
     });
-  } catch (error) { showDetails("区块读取失败", error.message, []); }
+  } catch (error) { showDetails("Block load failed", error.message, []); }
 }
 
 async function inspectTransaction(hash) {
-  $("#inspector-title").textContent = "交易详情";
-  $("#inspector-hint").textContent = "正在读取交易和执行回执…";
+  $("#inspector-title").textContent = "Transaction Details";
+  $("#inspector-hint").textContent = "Loading transaction and receipt…";
   try {
     const tx = await api(`/api/transactions/${hash}`);
-    showDetails("交易详情", tx.status === "success" ? "执行成功" : tx.status, [
-      ["交易哈希", tx.hash], ["状态", tx.status, tx.status === "success"], ["区块高度", tx.blockNumber ?? "待确认"],
-      ["发送方", tx.from], ["接收方 / 合约", tx.to || "合约创建"], ["Nonce", tx.nonce],
-      ["原生币金额", `${tx.value} ETH`], ["Gas 使用", tx.gasUsed ?? "—"],
-      ["输入数据", tx.data], ["日志数量", tx.logs.length],
-      ...tx.logs.slice(0, 4).map((log, index) => [`日志 ${index + 1}`, `${log.address} · ${log.topics.length} topics`])
+    showDetails("Transaction Details", tx.status === "success" ? "Executed successfully" : tx.status, [
+      ["Transaction hash", tx.hash], ["Status", tx.status, tx.status === "success"], ["Block height", tx.blockNumber ?? "Pending"],
+      ["Sender", tx.from], ["Recipient / contract", tx.to || "Contract creation"], ["Nonce", tx.nonce],
+      ["Native value", `${tx.value} ETH`], ["Gas used", tx.gasUsed ?? "—"],
+      ["Input data", tx.data], ["Log count", tx.logs.length],
+      ...tx.logs.slice(0, 4).map((log, index) => [`Log ${index + 1}`, `${log.address} · ${log.topics.length} topics`])
     ]);
-  } catch (error) { showDetails("交易读取失败", error.message, []); }
+  } catch (error) { showDetails("Transaction load failed", error.message, []); }
 }
 
 async function inspectPayment(paymentId) {
-  $("#inspector-title").textContent = "支付记录";
-  $("#inspector-hint").textContent = "读取链上 PaymentRecorded 事件与后端审计。";
+  $("#inspector-title").textContent = "Payment Record";
+  $("#inspector-hint").textContent = "Read the on-chain PaymentRecorded event and backend audit.";
   const payment = state.payments.find((item) => item.paymentId === paymentId);
   if (!payment) return;
   let audit = { events: [] };
   try { audit = await api(`/audit/${paymentId}`); } catch {}
-  showDetails("支付记录", `${payment.amount} pUSD · 区块 #${payment.blockNumber}`, [
-    ["支付 ID", payment.paymentId], ["委托人", payment.principal], ["代理", payment.agent],
-    ["收款人", payment.recipient], ["金额", `${payment.amount} pUSD`, true],
-    ["Travel Rule 哈希", payment.travelRuleHash], ["授权 ID 哈希", payment.authorizationIdHash],
-    ["区块高度", payment.blockNumber], ["交易哈希", payment.transactionHash],
-    ["审计状态", audit.status || audit.events?.map((event) => event.type).join(" → ") || "当前服务未保存此支付的审计事件"]
+  showDetails("Payment Record", `${payment.amount} pUSD · Block #${payment.blockNumber}`, [
+    ["Payment ID", payment.paymentId], ["Principal", payment.principal], ["Agent", payment.agent],
+    ["Recipient", payment.recipient], ["Amount", `${payment.amount} pUSD`, true],
+    ["Travel Rule hash", payment.travelRuleHash], ["Authorization ID hash", payment.authorizationIdHash],
+    ["Block height", payment.blockNumber], ["Transaction hash", payment.transactionHash],
+    ["Audit status", audit.status || audit.events?.map((event) => event.type).join(" → ") || "No audit events are stored for this payment"]
   ]);
 }
 
@@ -243,7 +243,7 @@ async function submitSignedPayment(fields, key) {
   const quote = await fetch("/api/v1/resource?" + query, {headers:{"Idempotency-Key":key}});
   const challenge = await quote.json();
   if (quote.status !== 402 || !challenge.paymentId) {
-    throw Object.assign(Error(challenge.message || challenge.error || "报价失败"), {status:quote.status});
+    throw Object.assign(Error(challenge.message || challenge.error || "Quote request failed"), {status:quote.status});
   }
   const settled = await api("/api/v1/settle", {method:"POST", body:JSON.stringify(challenge)});
   if (!settled.receipt?.settled) return settled;
@@ -271,8 +271,8 @@ $("#payment-form").addEventListener("submit", async (event) => {
   }
   state.requestPending = true;
   button.disabled = true;
-  button.querySelector("span").textContent = "正在检查并提交…";
-  message.textContent = "策略检查 → VASP 消息验证 → 链上交易";
+  button.querySelector("span").textContent = "Checking and submitting…";
+  message.textContent = "Policy checks → VASP verification → on-chain transaction";
   resultPanel.hidden = true;
   resultPanel.classList.remove("error");
   try {
@@ -282,21 +282,21 @@ $("#payment-form").addEventListener("submit", async (event) => {
       body: JSON.stringify(requestBody)
     });
     if (result.status !== "CONFIRMED") {
-      resultPanel.textContent = `请求状态 ${result.status}：${result.transactionHash || result.paymentId}。再次提交相同请求将查询同一笔交易，不会重复付款。`;
+      resultPanel.textContent = `Request status ${result.status}: ${result.transactionHash || result.paymentId}. Retrying the same request queries the same transaction and does not create another payment.`;
       resultPanel.hidden = false;
-      const labels = { RESERVED: "等待消息确认", ACKED: "消息已确认，等待提交结算",
-        PENDING: "等待链上确认", UNKNOWN: "广播结果待核对", REVIEW: "付款证据需要人工核对" };
-      message.textContent = labels[result.status] || "付款处理中";
+      const labels = { RESERVED: "Waiting for VASP acknowledgement", ACKED: "Message acknowledged, waiting to settle",
+        PENDING: "Waiting for on-chain confirmation", UNKNOWN: "Broadcast result needs reconciliation", REVIEW: "Payment evidence needs manual review" };
+      message.textContent = labels[result.status] || "Payment processing";
       return;
     }
     sessionStorage.removeItem("payment:" + fingerprint);
     state.idempotencyKey = null;
     state.requestFingerprint = null;
-    resultPanel.innerHTML = `<b>支付已确认</b><br>付款委托人：${escapeHtml(result.principal)}<br>收款人：${escapeHtml(result.recipient)}<br>支付 ID：${escapeHtml(result.paymentId)}<br>交易哈希：<button class="hash-button" id="result-tx" title="查看交易详情">${escapeHtml(result.transactionHash)}</button><br>Travel Rule 哈希：${escapeHtml(result.travelRuleHash)}<br>消息 ID：${escapeHtml(result.messageId)}`;
+    resultPanel.innerHTML = `<b>Payment confirmed</b><br>Principal: ${escapeHtml(result.principal)}<br>Recipient: ${escapeHtml(result.recipient)}<br>Payment ID: ${escapeHtml(result.paymentId)}<br>Transaction hash: <button class="hash-button" id="result-tx" title="View transaction details">${escapeHtml(result.transactionHash)}</button><br>Travel Rule hash: ${escapeHtml(result.travelRuleHash)}<br>Message ID: ${escapeHtml(result.messageId)}`;
     resultPanel.hidden = false;
     $("#result-tx").addEventListener("click", () => inspectTransaction(result.transactionHash));
-    message.textContent = "交易已上链，支付记录与 Travel Rule 哈希已关联。";
-    setToast("测试支付成功并已上链");
+    message.textContent = "The transaction is on chain and linked to the Travel Rule hash.";
+    setToast("Test payment confirmed on chain");
     await refresh();
     await inspectPayment(result.chainPaymentId || result.paymentId);
   } catch (error) {
@@ -305,15 +305,15 @@ $("#payment-form").addEventListener("submit", async (event) => {
       state.idempotencyKey = null;
       state.requestFingerprint = null;
     }
-    resultPanel.textContent = `支付未完成：${error.data?.error || "请求失败"} · ${error.message}`;
+    resultPanel.textContent = `Payment not completed: ${error.data?.error || "Request failed"} · ${error.message}`;
     resultPanel.classList.add("error");
     resultPanel.hidden = false;
-    message.textContent = "请求被拒绝或执行失败，查看上方原因。";
-    setToast("支付未完成");
+    message.textContent = "The request was rejected or failed; see the reason above.";
+    setToast("Payment not completed");
     await refresh();
   } finally {
     state.requestPending = false;
-    button.querySelector("span").textContent = "提交测试支付";
+    button.querySelector("span").textContent = "Submit test payment";
     updatePrincipalAuthorization();
   }
 });
@@ -323,15 +323,15 @@ $("#refresh-button").addEventListener("click", refresh);
 $("#principal-select").addEventListener("change", updateSelectedAddresses);
 $("#recipient-select").addEventListener("change", updateSelectedAddresses);
 $("#clear-inspector").addEventListener("click", () => {
-  $("#inspector-title").textContent = "链上检查器";
-  $("#inspector-hint").textContent = "选择区块或交易，查看原始链上字段。";
-  $("#inspector-content").innerHTML = '<div class="inspector-empty"><span>⌕</span><p>点击区块高度或交易哈希<br>加载详细信息</p></div>';
+  $("#inspector-title").textContent = "On-Chain Inspector";
+  $("#inspector-hint").textContent = "Select a block or transaction to inspect raw on-chain fields.";
+  $("#inspector-content").innerHTML = '<div class="inspector-empty"><span>⌕</span><p>Click a block height or transaction hash<br>to load details</p></div>';
 });
 document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", async () => {
   const keyMap = { token: "token", registry: "registry", agent: "authorizedAgent" };
   const value = state.overview?.[keyMap[button.dataset.copy]];
   if (!value) return;
-  try { await navigator.clipboard.writeText(value); $("#copy-feedback").textContent = "地址已复制"; }
+  try { await navigator.clipboard.writeText(value); $("#copy-feedback").textContent = "Address copied"; }
   catch { $("#copy-feedback").textContent = value; }
 }));
 

@@ -1,11 +1,8 @@
 # AgentPay v1 Threat Model
 
-The deployed proof-required profile, public inputs, retry rules and current trust assumptions are specified in [the ZK profile](../docs/zk-proof-format-v1.md). The sections below describe the original v1 baseline.
+The deployed proof-required profile, public inputs, retry rules, and current trust assumptions are specified in [the ZK proof format](zk-proof-format-v1.md). This document describes adversaries, trust boundaries, defenses, and residual risks in the local prototype. It does not establish production security or legal compliance.
 
-
-本文档描述当前本地原型的攻击者、信任边界、防护和剩余风险。它不构成生产安全或法律合规声明。
-
-## 系统角色
+## System Roles
 
 ```text
 Principal
@@ -13,177 +10,172 @@ Agent
 Merchant
 VASP A
 VASP B
-本地 API
+Local API
 DelegationRegistry
-AgentPayPayment
+ProofRequiredPayment
 VaspRegistry
 ```
 
-## 信任边界
+## Trust Boundaries
 
-当前原型把本地 API 视为可信组件。API 负责：
+The local API prepares quotes, coordinates signatures, generates evidence, and submits transactions. The payment contract is the final authority for delegation, payment binding, VASP attestations, proof verification, and fund transfer.
 
-- 生成 Principal mandate 并调用注册。
-- 生成 Merchant intent 和 VASP attestation。
-- 调用合约结算。
-- 管理本地状态文件。
+The prototype still relies on local test accounts, simulated VASPs, and a local operator. Registry operators control customer enrollment. The local state store is a prototype component, not a production coordination layer.
 
-合约是付款和授权的最终执行点，但仍依赖 API 传入正确的 mandate hash、intent 和签名。
+## Adversaries and Defenses
 
-## 攻击者与防护
+### 1. Compromised Agent
 
-### 1. 被攻破的 Agent
+The agent can call only a registered mandate and must submit a recipient, amount, and nonce consistent with that mandate.
 
-Agent 只能调用已注册的 mandate 并提交与 mandate 一致的 recipient、amount 和 nonce。
+Defenses:
 
-防护：
+- The principal signs the EIP-712 mandate.
+- The contract verifies the agent address.
+- The contract enforces per-transaction and daily limits.
+- The contract enforces recipient allowlists.
+- The contract consumes a unique payment nonce and nullifier.
 
-- Principal 签名 mandate。
-- 合约检查 agent 地址。
-- 合约检查单笔和每日额度。
-- 合约检查白名单。
-- 合约检查 nonce。
+Residual risk:
 
-剩余风险：
+- The agent can continue making small permitted payments until the daily budget is exhausted.
+- The agent can make payments while the mandate remains active.
 
-- Agent 可以尝试高频小额付款，直到每日额度耗尽。
-- Agent 可以在授权有效期内持续付款。
+### 2. Compromised Local API
 
-### 2. 被攻破的本地 API
+The API holds the local test mnemonic and can produce signatures for the demo roles.
 
-API 持有测试 mnemonic，可以生成签名并提交结算。
+Defenses:
 
-防护：
+- The contract still verifies the principal, merchant, and VASP signatures.
+- The API cannot bypass the contract’s limits, allowlist, nonce, or nullifier checks.
 
-- 合约仍然验证 Principal、Merchant 和 VASP 签名。
-- API 不能绕开合约中的限额、白名单和 nonce。
+Residual risk:
 
-剩余风险：
+- An API with full control of test wallets can impersonate every simulated role.
+- The demo automatically approves token allowance for the payment contract.
+- The local API remains the principal trust assumption for the coursework environment.
 
-- API 如果完全控制测试钱包，可以伪装成所有测试角色。
-- 当前自动 approve 让 Principal 的测试 allowance 直接指向结算合约。
-- 因此本地 API 仍是原型的主要信任假设。
+### 3. Compromised Merchant Key
 
-### 3. 被攻破的 Merchant key
+A merchant key can sign a false PaymentIntent.
 
-Merchant key 可以签发虚假 PaymentIntent。
+Defenses:
 
-防护：
+- The contract verifies the merchant signature.
+- The resource service checks the resource hash and payment ID.
 
-- 合约验证 Merchant 签名。
-- 资源服务还要核对 resourceHash 和 paymentId。
+Residual risk:
 
-剩余风险：
+- A compromised merchant key can issue an arbitrary invoice.
+- A production system needs key rotation and revocation.
 
-- 单一 Merchant key 被攻破后可以签发任意 invoice。
-- 真实系统需要 key 轮换和撤销。
+### 4. Compromised VASP Key
 
-### 4. 被攻破的 VASP key
+A VASP key can sign a false attestation.
 
-VASP key 可以签发虚假 attestation。
+Defenses:
 
-防护：
+- `VaspRegistry` accepts only registered keys.
+- The payment contract requires attestations from both VASPs.
+- A VASP key can be revoked.
 
-- `VaspRegistry` 只接受已注册 key。
-- 合约要求两个 VASP attestation。
-- VASP 可被撤销。
+Residual risk:
 
-剩余风险：
+- If both VASP keys are compromised, the compliance evidence is not trustworthy.
+- VASP A and VASP B are simulated and have not established independent production key management.
 
-- 两个 VASP key 都被攻破时，合规证据不可信。
-- 当前 VASP A/B 在同一进程中模拟，尚未验证真实独立密钥管理。
+### 5. Replay Attacks
 
-### 5. 重放攻击
+An attacker replays an old envelope, quote, or settlement.
 
-攻击者重放旧 envelope 或旧 settlement。
+Defenses:
 
-防护：
+- Message IDs are stored in a replay set.
+- Acknowledgements are stored by message ID.
+- Mandate and payment nonces prevent duplicate use.
+- Invoice IDs, payment IDs, proofs, and nullifiers can be consumed only once.
 
-- messageId replay set。
-- ACK 按 messageId 保存。
-- mandate nonce 和 payment nonce 防止重复。
-- invoiceId 和 paymentId 只能结算一次。
+Residual risk:
 
-剩余风险：
+- Cross-chain replay has not been tested.
+- Cross-process replay between independently deployed services has not been tested.
 
-- 不同链 ID 之间的重放尚未测试。
-- 独立服务间的跨进程重放尚未测试。
+### 6. Evidence Tampering
 
-### 6. 证据篡改
+An attacker modifies ciphertext, signatures, acknowledgements, or off-chain evidence.
 
-攻击者修改密文、签名、ACK 或链下证据。
+Defenses:
 
-防护：
+- AES-GCM authenticates encrypted payloads.
+- Ed25519 authenticates VASP messages.
+- EIP-712 authenticates VASP attestations.
+- The contract checks the Travel Rule payload hash and Groth16 proof.
 
-- AES-GCM 认证密文。
-- Ed25519 消息签名。
-- EIP-712 VASP attestation。
-- 合约核对 Travel Rule payload hash。
+Residual risk:
 
-剩余风险：
+- The contract verifies hashes and proofs, not the semantic truth of the private identity fields.
+- A canonicalization change would change future hashes.
 
-- 合约只能核对 hash，不能解读或验证完整身份字段。
-- canonicalization 未来变更会改变 hash。
+### 7. Privacy Risks
 
-### 7. 隐私风险
+Identity plaintext must not be written on chain.
 
-身份字段不能直接上链。
+Current controls:
 
-当前状态：
+- The chain records a Travel Rule payload hash and public proof inputs.
+- Identity plaintext and the private witness remain off chain.
+- The ZK proof reveals customer commitments, roots, epochs, amount, asset, payment identifiers, and a nullifier.
 
-- 链上只记录 Travel Rule payload hash。
-- 身份字段位于链下加密 payload。
-- commitment 尚未接入 ZK。
+Residual risk:
 
-剩余风险：
+- Customer commitments can be linkable.
+- Public proof inputs disclose which roots and epochs were used.
+- The local API and test state contain synthetic identity data.
 
-- 当前 `ivmsPayload` 会出现在本地 402 response 和测试状态中。
-- 未来 ZK 阶段应只返回 commitment 和 proof，不返回完整 payload 给无关方。
-- commitment 本身可能被关联分析，需要 salt 和轮换。
+## Data Governance
 
-## 数据治理
+### Stored Data
 
-### 保存内容
+The local state store contains:
 
-本地状态文件包含：
+- Test VASP private keys.
+- Synthetic identity fields.
+- Mandates and quotes.
+- Acknowledgements and audit events.
+- Recovery journals.
 
-- VASP 私钥。
-- 模拟身份字段。
-- mandate。
-- ACK。
-- audit 事件。
+### Recommended Controls
 
-### 建议规则
+- Keep state files at mode `0600`.
+- Treat all data as synthetic and replaceable.
+- Never store real identities, real funds, or production keys.
+- Delete local state under `data/` after a demo if it is not needed for reproduction.
+- A multi-instance deployment requires database transactions and cross-process coordination.
 
-- 状态文件权限保持 `0600`。
-- 合成数据可随时重建。
-- 不写入真实身份、真实资金或生产密钥。
-- 每次演示结束可以删除 `data/` 下的状态文件。
-- 若扩展到多实例，需要数据库事务和跨进程锁。
+## Proof Semantics
 
-## 证明语义
-
-必须明确区分：
+The project distinguishes three claims:
 
 ```text
-签名证明：某个密钥持有者曾经对某份数据作出声明。
-合约证明：协议约束在给定输入下被执行。
-未来 ZK 证明：在给定 commitment 和 root 下，private 数据满足某个 predicate。
+Signature: a key holder asserted a statement.
+Contract: the protocol constraints were enforced for the given inputs.
+ZK proof: a private witness satisfies a defined predicate for the supplied commitments and roots.
 ```
 
-这些都不等于：
+None of these proves:
 
-- 身份在现实中真实。
-- KYC 或制裁筛查完整。
-- 交易符合法律。
-- 系统不可攻破。
+- that an identity is authentic in the real world;
+- that full KYC or sanctions screening was complete;
+- that a transaction complies with law;
+- that the system is impossible to attack.
 
-## 尚未覆盖
+## Not Covered
 
-- 真实网络中间人。
-- 真实 VASP 身份和 LEI。
-- 跨链重放。
-- 链重组。
-- 多 API 实例并发。
-- 密钥轮换和硬件保护。
-- 生产级 ZK 电路。
+- Real network man-in-the-middle attacks.
+- Real VASP legal identities and LEIs.
+- Cross-chain replay.
+- Chain reorganization.
+- Concurrent multi-instance coordination.
+- Production key rotation and hardware protection.
+- Full production-scale ZK deployment.

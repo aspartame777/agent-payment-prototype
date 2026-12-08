@@ -1,6 +1,6 @@
 {
   "name": "agent-payment-prototype",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Local prototype for compliance-aware delegated stablecoin payments",
   "scripts": {
